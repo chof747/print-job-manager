@@ -3,7 +3,8 @@ A managing app that allows planning of 3d printing jobs based on projects and a 
 
 ## Production images
 
-The publishing workflow builds separate `linux/amd64` images in GHCR:
+The publishing workflow builds multi-platform images for `linux/amd64` and
+`linux/arm64` in GHCR:
 
 - `ghcr.io/<owner>/print-job-manager-backend:<commit-sha>`
 - `ghcr.io/<owner>/print-job-manager-frontend:<commit-sha>`
@@ -19,7 +20,8 @@ from the **Publish container images** workflow's successful run. In GitHub Actio
 open that run and download its `image-digests-<commit-sha>` artifact; the
 `image-digests.txt` file contains `backend` and `frontend` references to use together
 in the install repository. Do not independently resolve mutable tags for a pair.
-The artifact is uploaded after both SHA pushes succeed, but a subsequent `latest`
+The artifact records multi-platform manifest digests and is uploaded after both
+SHA manifests are published, but a subsequent `latest`
 promotion can still fail, so check the overall workflow result.
 
 Both images are built once and checked before publication. SHA tags are mutable:

@@ -8,7 +8,7 @@ def publishes_image(step: str) -> bool:
             re.search(r"uses:\s*docker/build-push-action@", step)
             and re.search(r"(?m)^\s+push:\s*true\s*$", step)
         )
-        or re.search(r"\bdocker\s+(?:image\s+)?push\b", step)
+        or re.search(r"\bdocker\s+(?:(?:image\s+)?push|buildx\s+imagetools\s+create)\b", step)
     )
 
 
@@ -148,6 +148,17 @@ def test_publication_does_not_rebuild_images_after_checks(repo_root: Path) -> No
     ), "publishing must reuse the tested image artifacts instead of rebuilding them"
 
 
+def test_both_architectures_are_checked_and_published_as_manifests(repo_root: Path) -> None:
+    workflow = (repo_root / ".github" / "workflows" / "publish-images.yml").read_text()
+    assert "docker/setup-qemu-action@" in workflow
+    assert workflow.count("for arch in amd64 arm64; do") >= 3
+    assert 'PJM_IMAGE_PLATFORM="linux/$arch"' in workflow
+    assert '"$image:${{ github.sha }}-amd64" "$image:${{ github.sha }}-arm64"' in workflow
+    assert "docker buildx imagetools inspect" in workflow
+    assert "docker buildx imagetools create --tag" in workflow
+    assert "docker pull '${{ needs.publish.outputs." not in workflow
+
+
 def test_latest_ordering_does_not_cancel_sha_publication(repo_root: Path) -> None:
     workflow = (repo_root / ".github" / "workflows" / "publish-images.yml").read_text()
     workflow_concurrency = re.search(
@@ -163,7 +174,7 @@ def test_latest_ordering_does_not_cancel_sha_publication(repo_root: Path) -> Non
         )
     jobs = re.split(r"(?m)^  [\w-]+:\s*$", workflow.partition("\njobs:\n")[2])
     sha_jobs = [job for job in jobs if re.search(r"docker push[^\n]*github\.sha", job)]
-    latest_jobs = [job for job in jobs if re.search(r"docker push[^\n]*:latest\b", job)]
+    latest_jobs = [job for job in jobs if re.search(r"docker buildx imagetools create[^\n]*:latest\b", job)]
     assert sha_jobs and latest_jobs, "both SHA and latest publications are required"
     assert not any(job in latest_jobs for job in sha_jobs), (
         "latest ordering must not cancel or queue the SHA publication job"
@@ -232,7 +243,7 @@ def test_same_sha_publication_is_serialized_without_canceling_pending_runs(
 def test_latest_publication_queues_pending_runs(repo_root: Path) -> None:
     workflow = (repo_root / ".github" / "workflows" / "publish-images.yml").read_text()
     jobs = re.split(r"(?m)^  [\w-]+:\s*$", workflow.partition("\njobs:\n")[2])
-    latest_jobs = [job for job in jobs if re.search(r"docker push[^\n]*:latest\b", job)]
+    latest_jobs = [job for job in jobs if re.search(r"docker buildx imagetools create[^\n]*:latest\b", job)]
     assert latest_jobs, "workflow must publish latest images"
     for job in latest_jobs:
         concurrency = re.search(

@@ -25,10 +25,10 @@ def frontend_image(repo_root: Path) -> Iterator[str]:
     tag = f"print-job-manager-frontend-test:{uuid4().hex}"
     try:
         result = subprocess.run(
-            ["docker", "build", "--platform", "linux/amd64", "--tag", tag, str(context)],
+            ["docker", "build", "--platform", os.environ.get("PJM_IMAGE_PLATFORM", "linux/amd64"), "--tag", tag, str(context)],
             capture_output=True,
             text=True,
-            timeout=300,
+            timeout=900,
             check=False,
         )
         assert result.returncode == 0, result.stderr
@@ -37,7 +37,7 @@ def frontend_image(repo_root: Path) -> Iterator[str]:
         subprocess.run(
             ["docker", "image", "rm", tag],
             capture_output=True,
-            timeout=30,
+            timeout=90,
             check=False,
         )
 
@@ -51,12 +51,12 @@ def test_frontend_image_serves_client_side_routes(frontend_image: str) -> None:
     try:
         start = subprocess.run(
             [
-                "docker", "run", "-d", "--platform", "linux/amd64", "--name", name,
+                "docker", "run", "-d", "--platform", os.environ.get("PJM_IMAGE_PLATFORM", "linux/amd64"), "--name", name,
                 "-p", "127.0.0.1::8080", frontend_image,
             ],
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=90,
             check=False,
         )
         assert start.returncode == 0, start.stderr
@@ -64,11 +64,11 @@ def test_frontend_image_serves_client_side_routes(frontend_image: str) -> None:
             ["docker", "port", name, "8080/tcp"],
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=90,
             check=True,
         ).stdout.strip().rsplit(":", 1)[1]
         base_url = f"http://127.0.0.1:{port}"
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + 90
         while True:
             try:
                 with urlopen(base_url + "/", timeout=2) as response:
@@ -89,7 +89,7 @@ def test_frontend_image_serves_client_side_routes(frontend_image: str) -> None:
         subprocess.run(
             ["docker", "rm", "-f", name],
             capture_output=True,
-            timeout=30,
+            timeout=90,
             check=False,
         )
 
@@ -105,18 +105,18 @@ def test_frontend_image_serves_mounted_runtime_config(
     try:
         subprocess.run(
             [
-                "docker", "run", "-d", "--platform", "linux/amd64", "--name", name,
+                "docker", "run", "-d", "--platform", os.environ.get("PJM_IMAGE_PLATFORM", "linux/amd64"), "--name", name,
                 "-p", "127.0.0.1::8080", "--mount",
                 f"type=bind,src={config_path},dst=/usr/share/nginx/html/runtime-config.json,readonly",
                 frontend_image,
             ],
-            capture_output=True, text=True, timeout=30, check=True,
+            capture_output=True, text=True, timeout=90, check=True,
         )
         port = subprocess.run(
             ["docker", "port", name, "8080/tcp"],
-            capture_output=True, text=True, timeout=30, check=True,
+            capture_output=True, text=True, timeout=90, check=True,
         ).stdout.strip().rsplit(":", 1)[1]
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + 90
         while True:
             try:
                 with urlopen(f"http://127.0.0.1:{port}/runtime-config.json", timeout=2) as response:
@@ -129,7 +129,7 @@ def test_frontend_image_serves_mounted_runtime_config(
                 time.sleep(0.2)
     finally:
         subprocess.run(
-            ["docker", "rm", "-f", name], capture_output=True, timeout=30, check=False,
+            ["docker", "rm", "-f", name], capture_output=True, timeout=90, check=False,
         )
 
 
@@ -138,14 +138,14 @@ def test_frontend_image_runs_as_non_root(frontend_image: str) -> None:
     try:
         result = subprocess.run(
             [
-                "docker", "run", "--rm", "--platform", "linux/amd64", "--name", name,
+                "docker", "run", "--rm", "--platform", os.environ.get("PJM_IMAGE_PLATFORM", "linux/amd64"), "--name", name,
                 "--entrypoint", "id", frontend_image, "-u",
             ],
-            capture_output=True, text=True, timeout=30, check=False,
+            capture_output=True, text=True, timeout=90, check=False,
         )
         assert result.returncode == 0, result.stderr
         assert int(result.stdout.strip()) != 0, "frontend image runs as root"
     finally:
         subprocess.run(
-            ["docker", "rm", "-f", name], capture_output=True, timeout=30, check=False,
+            ["docker", "rm", "-f", name], capture_output=True, timeout=90, check=False,
         )

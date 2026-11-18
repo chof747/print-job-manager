@@ -24,10 +24,10 @@ def backend_image(repo_root: Path) -> Iterator[str]:
     tag = f"print-job-manager-backend-test:{uuid4().hex}"
     try:
         result = subprocess.run(
-            ["docker", "build", "--platform", "linux/amd64", "--tag", tag, str(context)],
+            ["docker", "build", "--platform", os.environ.get("PJM_IMAGE_PLATFORM", "linux/amd64"), "--tag", tag, str(context)],
             capture_output=True,
             text=True,
-            timeout=300,
+            timeout=900,
             check=False,
         )
         assert result.returncode == 0, result.stderr
@@ -36,7 +36,7 @@ def backend_image(repo_root: Path) -> Iterator[str]:
         subprocess.run(
             ["docker", "image", "rm", tag],
             capture_output=True,
-            timeout=30,
+            timeout=90,
             check=False,
         )
 
@@ -50,12 +50,12 @@ def test_backend_production_image_runs_as_non_root(backend_image: str) -> None:
     try:
         result = subprocess.run(
             [
-                "docker", "run", "--rm", "--platform", "linux/amd64", "--name", name,
+                "docker", "run", "--rm", "--platform", os.environ.get("PJM_IMAGE_PLATFORM", "linux/amd64"), "--name", name,
                 "--entrypoint", "id", backend_image, "-u",
             ],
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=90,
             check=False,
         )
         assert result.returncode == 0, result.stderr
@@ -64,7 +64,7 @@ def test_backend_production_image_runs_as_non_root(backend_image: str) -> None:
         subprocess.run(
             ["docker", "rm", "-f", name],
             capture_output=True,
-            timeout=30,
+            timeout=90,
             check=False,
         )
 
@@ -77,7 +77,7 @@ def test_backend_image_migrates_disposable_database_and_starts(backend_image: st
 
     def docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            ["docker", *args], capture_output=True, text=True, timeout=30, check=check
+            ["docker", *args], capture_output=True, text=True, timeout=90, check=check
         )
 
     try:
@@ -94,13 +94,13 @@ def test_backend_image_migrates_disposable_database_and_starts(backend_image: st
             time.sleep(0.5)
 
         docker(
-            "run", "-d", "--platform", "linux/amd64", "--name", backend,
+            "run", "-d", "--platform", os.environ.get("PJM_IMAGE_PLATFORM", "linux/amd64"), "--name", backend,
             "--network", network, "-p", "127.0.0.1::8000",
             "-e", f"PRINT_JOB_MANAGER_DATABASE_URL=postgresql+psycopg://postgres:"
             f"test-password@{database}:5432/postgres", backend_image,
         )
         port = docker("port", backend, "8000/tcp").stdout.strip().rsplit(":", 1)[1]
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + 90
         while True:
             try:
                 with urlopen(f"http://127.0.0.1:{port}/health", timeout=2) as response:
@@ -131,13 +131,13 @@ def test_backend_image_stops_when_migrations_fail(backend_image: str) -> None:
         result = subprocess.run(
             [
                 "docker", "run", "--name", name, "--network", "none", "--platform",
-                "linux/amd64", "-e", "PRINT_JOB_MANAGER_DATABASE_URL="
+                os.environ.get("PJM_IMAGE_PLATFORM", "linux/amd64"), "-e", "PRINT_JOB_MANAGER_DATABASE_URL="
                 "postgresql+psycopg://postgres:test@127.0.0.1:1/postgres?connect_timeout=2",
                 backend_image,
             ],
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=90,
             check=False,
         )
         assert result.returncode != 0, "backend should fail when migration cannot connect"
@@ -145,7 +145,7 @@ def test_backend_image_stops_when_migrations_fail(backend_image: str) -> None:
         assert "Uvicorn running" not in result.stderr
     finally:
         subprocess.run(
-            ["docker", "rm", "-f", name], capture_output=True, timeout=30, check=False
+            ["docker", "rm", "-f", name], capture_output=True, timeout=90, check=False
         )
 
 
@@ -159,7 +159,7 @@ def test_backend_image_does_not_start_when_postgresql_rejects_migration(
 
     def docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            ["docker", *args], capture_output=True, text=True, timeout=30, check=check
+            ["docker", *args], capture_output=True, text=True, timeout=90, check=check
         )
 
     try:
@@ -179,7 +179,7 @@ def test_backend_image_does_not_start_when_postgresql_rejects_migration(
             "ON_ERROR_STOP=1", "-c", "CREATE ROLE no_migrate LOGIN PASSWORD 'test-password'",
         )
         result = docker(
-            "run", "--name", backend, "--network", network, "--platform", "linux/amd64",
+            "run", "--name", backend, "--network", network, "--platform", os.environ.get("PJM_IMAGE_PLATFORM", "linux/amd64"),
             "-e", f"PRINT_JOB_MANAGER_DATABASE_URL=postgresql+psycopg://no_migrate:"
             f"test-password@{database}:5432/postgres", backend_image, check=False,
         )

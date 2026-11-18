@@ -34,12 +34,20 @@ jobs:
         with:
           python-version: '3.13'
       - uses: astral-sh/setup-uv@v6
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
       - name: Build production images
         run: |
-          docker build --platform linux/amd64 --tag "$PJM_BACKEND_IMAGE" ./backend
-          docker build --platform linux/amd64 --tag "$PJM_FRONTEND_IMAGE" ./frontend
+          for arch in amd64 arm64; do
+            docker build --platform "linux/$arch" --tag "${PJM_BACKEND_IMAGE}-$arch" ./backend
+            docker build --platform "linux/$arch" --tag "${PJM_FRONTEND_IMAGE}-$arch" ./frontend
+          done
       - name: Check production images
-        run: uv run --locked --project backend --group test pytest backend/tests/test_production_image.py backend/tests/test_frontend_production_image.py -q
+        run: |
+          for arch in amd64 arm64; do
+            PJM_IMAGE_PLATFORM="linux/$arch" PJM_BACKEND_IMAGE="${PJM_BACKEND_IMAGE}-$arch" PJM_FRONTEND_IMAGE="${PJM_FRONTEND_IMAGE}-$arch" \
+              uv run --locked --project backend --group test pytest backend/tests/test_production_image.py backend/tests/test_frontend_production_image.py -q
+          done
       - name: Prepare image names
         id: names
         run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
@@ -52,18 +60,24 @@ jobs:
         run: |
           echo "::warning::SHA image publication is not atomic; a failure or cancellation can leave a partial image pair. Rerun the workflow for this commit to publish both images."
           trap 'echo "::error::SHA image publication failed or was interrupted; the image pair may be partial. Rerun the workflow for this commit."' ERR TERM INT
-          docker tag "$PJM_BACKEND_IMAGE" ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-backend:${{ github.sha }}
-          docker push ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-backend:${{ github.sha }}
-          docker tag "$PJM_FRONTEND_IMAGE" ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-frontend:${{ github.sha }}
-          docker push ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-frontend:${{ github.sha }}
+          for arch in amd64 arm64; do
+            docker tag "${PJM_BACKEND_IMAGE}-$arch" ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-backend:${{ github.sha }}-$arch
+            docker push ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-backend:${{ github.sha }}-$arch
+            docker tag "${PJM_FRONTEND_IMAGE}-$arch" ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-frontend:${{ github.sha }}-$arch
+            docker push ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-frontend:${{ github.sha }}-$arch
+          done
+          for component in backend frontend; do
+            image="ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-$component"
+            docker buildx imagetools create --tag "$image:${{ github.sha }}" "$image:${{ github.sha }}-amd64" "$image:${{ github.sha }}-arm64"
+          done
       - name: Record published digests
         id: digests
         run: |
           for component in backend frontend; do
             image="ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-$component:${{ github.sha }}"
-            digest=$(docker image inspect "$image" --format '{{index .RepoDigests 0}}')
-            [[ "$digest" == *@sha256:* ]] || { echo "::error::Missing published digest for $component"; exit 1; }
-            echo "$component=$digest" >> "$GITHUB_OUTPUT"
+            digest=$(docker buildx imagetools inspect "$image" --format '{{json .Manifest}}' | jq -r '.digest')
+            [[ "$digest" == sha256:* ]] || { echo "::error::Missing published digest for $component"; exit 1; }
+            echo "$component=${image%:*}@$digest" >> "$GITHUB_OUTPUT"
           done
       - name: Create digest pair record
         env:
@@ -95,6 +109,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
       - name: Verify main has not advanced
         if: github.ref == 'refs/heads/main'
         run: |
@@ -108,9 +123,5 @@ jobs:
         run: |
           echo "::warning::Latest image updates are not atomic; failure or cancellation can leave backend and frontend on different commits. Rerun the current main workflow to repair them."
           trap 'echo "::error::Latest image publication failed or was interrupted; backend and frontend latest tags may differ. Rerun the current main workflow."' ERR TERM INT
-          docker pull '${{ needs.publish.outputs.backend }}'
-          docker pull '${{ needs.publish.outputs.frontend }}'
-          docker tag '${{ needs.publish.outputs.backend }}' ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-backend:latest
-          docker push ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-backend:latest
-          docker tag '${{ needs.publish.outputs.frontend }}' ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-frontend:latest
-          docker push ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-frontend:latest
+          docker buildx imagetools create --tag ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-backend:latest '${{ needs.publish.outputs.backend }}'
+          docker buildx imagetools create --tag ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-frontend:latest '${{ needs.publish.outputs.frontend }}'
