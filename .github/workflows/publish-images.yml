@@ -1,13 +1,127 @@
 name: Publish container images
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
+  packages: write
+
+concurrency:
+  group: publish-images-sha-${{ github.sha }}
+  queue: max
+  cancel-in-progress: false
 
 jobs:
-  placeholder:
+  publish:
     runs-on: ubuntu-latest
+    env:
+      PJM_BACKEND_IMAGE: print-job-manager-backend-checked:local
+      PJM_FRONTEND_IMAGE: print-job-manager-frontend-checked:local
+    outputs:
+      backend: ${{ steps.digests.outputs.backend }}
+      frontend: ${{ steps.digests.outputs.frontend }}
     steps:
-      - run: echo "Select the issue-68 branch to run the image publication workflow."
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check frontend image dependency files
+        run: corepack pnpm run check:frontend-image-deps
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@v6
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Build production images
+        run: |
+          for arch in amd64 arm64; do
+            docker build --platform "linux/$arch" --tag "${PJM_BACKEND_IMAGE}-$arch" ./backend
+            docker build --platform "linux/$arch" --tag "${PJM_FRONTEND_IMAGE}-$arch" ./frontend
+          done
+      - name: Check production images
+        run: |
+          for arch in amd64 arm64; do
+            PJM_IMAGE_PLATFORM="linux/$arch" PJM_BACKEND_IMAGE="${PJM_BACKEND_IMAGE}-$arch" PJM_FRONTEND_IMAGE="${PJM_FRONTEND_IMAGE}-$arch" \
+              uv run --locked --project backend --group test pytest backend/tests/test_production_image.py backend/tests/test_frontend_production_image.py -q
+          done
+      - name: Prepare image names
+        id: names
+        run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish commit images
+        run: |
+          echo "::warning::SHA image publication is not atomic; a failure or cancellation can leave a partial image pair. Rerun the workflow for this commit to publish both images."
+          trap 'echo "::error::SHA image publication failed or was interrupted; the image pair may be partial. Rerun the workflow for this commit."' ERR TERM INT
+          for arch in amd64 arm64; do
+            docker tag "${PJM_BACKEND_IMAGE}-$arch" ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-backend:${{ github.sha }}-$arch
+            docker push ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-backend:${{ github.sha }}-$arch
+            docker tag "${PJM_FRONTEND_IMAGE}-$arch" ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-frontend:${{ github.sha }}-$arch
+            docker push ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-frontend:${{ github.sha }}-$arch
+          done
+          for component in backend frontend; do
+            image="ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-$component"
+            docker buildx imagetools create --tag "$image:${{ github.sha }}" "$image:${{ github.sha }}-amd64" "$image:${{ github.sha }}-arm64"
+          done
+      - name: Record published digests
+        id: digests
+        run: |
+          for component in backend frontend; do
+            image="ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-$component:${{ github.sha }}"
+            digest=$(docker buildx imagetools inspect "$image" --format '{{json .Manifest}}' | jq -r '.digest')
+            [[ "$digest" == sha256:* ]] || { echo "::error::Missing published digest for $component"; exit 1; }
+            echo "$component=${image%:*}@$digest" >> "$GITHUB_OUTPUT"
+          done
+      - name: Create digest pair record
+        env:
+          BACKEND_DIGEST: ${{ steps.digests.outputs.backend }}
+          FRONTEND_DIGEST: ${{ steps.digests.outputs.frontend }}
+        run: |
+          printf 'backend=%s\nfrontend=%s\n' "$BACKEND_DIGEST" "$FRONTEND_DIGEST" > image-digests.txt
+      - name: Upload digest pair
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-digests-${{ github.sha }}
+          path: image-digests.txt
+          if-no-files-found: error
+  latest:
+    needs: publish
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: publish-images-latest
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare image names
+        id: names
+        run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Verify main has not advanced
+        if: github.ref == 'refs/heads/main'
+        run: |
+          main_sha=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$main_sha" != "$GITHUB_SHA" ]; then
+            echo "::error::Main has advanced; refusing to publish stale latest images."
+            exit 1
+          fi
+      - name: Publish latest images
+        if: github.ref == 'refs/heads/main'
+        run: |
+          echo "::warning::Latest image updates are not atomic; failure or cancellation can leave backend and frontend on different commits. Rerun the current main workflow to repair them."
+          trap 'echo "::error::Latest image publication failed or was interrupted; backend and frontend latest tags may differ. Rerun the current main workflow."' ERR TERM INT
+          docker buildx imagetools create --tag ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-backend:latest '${{ needs.publish.outputs.backend }}'
+          docker buildx imagetools create --tag ghcr.io/${{ steps.names.outputs.owner }}/print-job-manager-frontend:latest '${{ needs.publish.outputs.frontend }}'
