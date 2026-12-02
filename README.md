@@ -25,7 +25,7 @@ or in the environment to choose a different disposable database.
 The database user must be able to create and drop schemas. The command runs the
 PostgreSQL tests rather than silently skipping them; it does not create the database.
 Tests migrate and downgrade their schemas, so never use a database with valuable data.
-
+o
 ### Pre-launch migration rollback
 
 During pre-launch development, database data is disposable and schema downgrades

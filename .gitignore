@@ -10,3 +10,6 @@ backend/.env
 .sandcastle/logs/
 .sandcastle/worktrees/
 .sandcastle/tmp/
+
+# Local, per-worktree Graphify output
+graphify-out/
