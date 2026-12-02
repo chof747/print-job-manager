@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { App } from "../src/app";
@@ -16,6 +16,105 @@ vi.mock("../src/backend-health", () => ({
 vi.mock("../src/job-import-api-client", () => api);
 
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
+
+it("restores focus and permits the same file to be imported while queue refresh is pending", async () => {
+  const job = {
+    id: "job-new", state: "ready", version: 0,
+    executionData: { artifactRef: "new", artifactFilename: "new.gcode" },
+    schedulingData: { priority: 0 },
+  };
+  let finishRefresh!: (queue: { jobs: (typeof job)[] }) => void;
+  const refresh = new Promise<{ jobs: (typeof job)[] }>((resolve) => { finishRefresh = resolve; });
+  api.loadRuntimeConfig.mockResolvedValue({ apiBaseUrl: "http://localhost:8000/api/v1" });
+  api.fetchBackendHealth.mockResolvedValue({ status: "ok" });
+  api.fetchBackendConfig.mockResolvedValue({ appName: "print-job-manager" });
+  api.fetchQueue.mockResolvedValueOnce({ jobs: [] }).mockReturnValue(refresh);
+  api.importGcode.mockResolvedValue({ artifact: { id: "new", filename: "new.gcode" }, missingPlanningValues: [] });
+  api.createJob.mockResolvedValue(job);
+
+  try {
+    render(<App />);
+    await waitFor(() => expect(api.fetchQueue).toHaveBeenCalledTimes(1));
+    const file = new File(["G28"], "new.gcode");
+    fireEvent.change(screen.getByLabelText(/g-code file/i), { target: { files: [file] } });
+    fireEvent.click(await screen.findByRole("button", { name: /create job/i }));
+    await waitFor(() => expect(api.fetchQueue).toHaveBeenCalledTimes(2));
+    const success = await screen.findByRole("dialog", { name: /job created/i });
+    fireEvent.click(within(success).getByRole("button", { name: /close|dismiss/i }));
+
+    const fileInput = screen.getByLabelText(/g-code file/i);
+    expect(fileInput).toBeEnabled();
+    expect(fileInput).toHaveFocus();
+    fireEvent.change(fileInput, { target: { files: [file] } });
+    await waitFor(() => expect(api.importGcode).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole("dialog", { name: /import details/i })).toBeVisible();
+  } finally {
+    await act(async () => { finishRefresh({ jobs: [job] }); await refresh; });
+  }
+});
+
+it("closes import details after creation without waiting for the queue refresh", async () => {
+  const job = {
+    id: "job-new", state: "ready", version: 0,
+    executionData: { artifactRef: "new", artifactFilename: "new.gcode" },
+    schedulingData: { priority: 0 },
+  };
+  let finishRefresh!: (queue: { jobs: (typeof job)[] }) => void;
+  const refresh = new Promise<{ jobs: (typeof job)[] }>((resolve) => { finishRefresh = resolve; });
+  api.loadRuntimeConfig.mockResolvedValue({ apiBaseUrl: "http://localhost:8000/api/v1" });
+  api.fetchBackendHealth.mockResolvedValue({ status: "ok" });
+  api.fetchBackendConfig.mockResolvedValue({ appName: "print-job-manager" });
+  api.fetchQueue.mockResolvedValueOnce({ jobs: [] }).mockReturnValue(refresh);
+  api.importGcode.mockResolvedValue({ artifact: { id: "new", filename: "new.gcode" }, missingPlanningValues: [] });
+  api.createJob.mockResolvedValue(job);
+
+  try {
+    render(<App />);
+    await waitFor(() => expect(api.fetchQueue).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByLabelText(/g-code file/i), {
+      target: { files: [new File(["G28"], "new.gcode")] },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /create job/i }));
+    await waitFor(() => expect(api.fetchQueue).toHaveBeenCalledTimes(2));
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /import details/i })).not.toBeInTheDocument());
+    expect(screen.getByText(/awaiting file/i)).toBeVisible();
+  } finally {
+    await act(async () => { finishRefresh({ jobs: [job] }); await refresh; });
+  }
+});
+
+it("prevents duplicate job creation while the post-creation queue refresh is pending", async () => {
+  const job = {
+    id: "job-new", state: "ready", version: 0,
+    executionData: { artifactRef: "new", artifactFilename: "new.gcode" },
+    schedulingData: { priority: 0 },
+  };
+  let finishRefresh!: (queue: { jobs: (typeof job)[] }) => void;
+  const refresh = new Promise<{ jobs: (typeof job)[] }>((resolve) => { finishRefresh = resolve; });
+  api.loadRuntimeConfig.mockResolvedValue({ apiBaseUrl: "http://localhost:8000/api/v1" });
+  api.fetchBackendHealth.mockResolvedValue({ status: "ok" });
+  api.fetchBackendConfig.mockResolvedValue({ appName: "print-job-manager" });
+  api.fetchQueue.mockResolvedValueOnce({ jobs: [] }).mockReturnValue(refresh);
+  api.importGcode.mockResolvedValue({ artifact: { id: "new", filename: "new.gcode" }, missingPlanningValues: [] });
+  api.createJob.mockResolvedValue(job);
+
+  try {
+    render(<App />);
+    await waitFor(() => expect(api.fetchQueue).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByLabelText(/g-code file/i), {
+      target: { files: [new File(["G28"], "new.gcode")] },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /create job/i }));
+    await waitFor(() => expect(api.fetchQueue).toHaveBeenCalledTimes(2));
+
+    const createButton = screen.queryByRole("button", { name: /create job/i });
+    if (createButton) fireEvent.click(createButton);
+    expect(api.createJob).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => { finishRefresh({ jobs: [job] }); await refresh; });
+  }
+});
 
 it("keeps a newly created job visible when the initial queue response arrives late", async () => {
   const job = {

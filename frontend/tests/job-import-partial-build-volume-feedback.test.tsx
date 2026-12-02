@@ -36,6 +36,11 @@ it("explains how to correct a partial build volume requirement", async () => {
   fireEvent.click(screen.getByRole("button", { name: /create job/i }));
 
   expect(await screen.findByRole("alert")).toHaveTextContent(/build volume.*(all|x.*y.*z|three)|(?:all|x.*y.*z|three).*build volume/i);
+  expect(screen.getByRole("dialog", { name: /import/i })).toBeVisible();
+  expect(screen.getByLabelText(/minimum build volume x/i)).toHaveValue(200);
+  const missingY = screen.getByLabelText(/minimum build volume y/i);
+  expect(missingY).toHaveAttribute("aria-invalid", "true");
+  expect(missingY).toHaveAccessibleDescription(/positive.*(volume|value)|(?:volume|value).*positive/i);
   expect(screen.queryByText(/this job has all required planning values/i)).not.toBeInTheDocument();
   expect(fetchMock.mock.calls.some(([url]) => String(url) === `${base}/import/artifact-1/jobs`)).toBe(false);
 });

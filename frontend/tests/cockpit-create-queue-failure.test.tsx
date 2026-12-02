@@ -46,4 +46,12 @@ it("shows a successfully created job in the cockpit even if queue refresh fails"
   await screen.findByText(/job was created.*queue could not be refreshed/i);
 
   expect(await within(screen.getByRole("region", { name: /active/i })).findByText("new.gcode")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /create job/i })).not.toBeInTheDocument();
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveTextContent(/job was created.*queue could not be refreshed/i);
+  const warning = alert.closest('[role="dialog"]');
+  expect(warning).not.toBeNull();
+  if (!warning) throw new Error("Queue refresh warning must be in a dismissible overlay");
+  fireEvent.click(within(warning).getByRole("button", { name: /close|dismiss/i }));
+  expect(alert).not.toBeInTheDocument();
 });

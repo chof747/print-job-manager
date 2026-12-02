@@ -19,6 +19,8 @@ export function SetupDialog({ title, onClose, children }: { title: string; onClo
     const element = dialog.current;
     element?.querySelector<HTMLElement>("input, button")?.focus();
     function handleKey(event: KeyboardEvent) {
+      const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+      if (dialogs[dialogs.length - 1] !== element) return;
       if (event.key === "Escape") {
         event.preventDefault();
         close.current();

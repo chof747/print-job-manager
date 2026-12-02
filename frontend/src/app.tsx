@@ -14,6 +14,7 @@ import { OperatorSetup, SetupDialog } from "./operator-setup";
 import { useJobEligibility } from "./use-job-eligibility";
 import type { EligibilityResponse } from "./generated/scheduling/models/EligibilityResponse";
 
+const importInputClass = "rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400";
 
 function formatEstimatedDuration(seconds: number) {
   const hours = Math.floor(seconds / 3600);
@@ -125,6 +126,7 @@ function AppContent() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [requirementErrors, setRequirementErrors] = useState<string[]>([]);
+  const [invalidVolumeAxes, setInvalidVolumeAxes] = useState<string[]>([]);
   const importForm = useForm<ImportFormValues>({
     defaultValues: { planningValues: {}, requireEnclosure: false, requireHardenedNozzle: false, materialColor: "", materialAmount: "", requiredVolume: { x: "", y: "", z: "" } },
   });
@@ -149,13 +151,25 @@ function AppContent() {
   const [detailSelection, setDetailSelection] = useState<{ jobId: string; section: string } | null>(null);
   const detailRequest = useRef(0);
   const [materialFilter, setMaterialFilter] = useState("");
+  const [importDetailsOpen, setImportDetailsOpen] = useState(false);
+  const [successDismissed, setSuccessDismissed] = useState(false);
+  const [createErrorDismissed, setCreateErrorDismissed] = useState(false);
+  const [refreshWarningDismissed, setRefreshWarningDismissed] = useState(false);
+  const importFileInput = useRef<HTMLInputElement>(null);
   const editingSession = useRef(0);
   const [schedulingError, setSchedulingError] = useState<string | null>(null);
   const { register, reset, getValues, watch } = useForm<SchedulingFormValues>({
     defaultValues: { priority: "", dueDate: "", notes: "", tags: "", assignmentMode: "", printerId: "" },
   });
   const assignmentMode = watch("assignmentMode");
-  const { artifact, extractedMetadata, provenance, diagnostics, missingPlanningValues, jobs, cockpit, cockpitError, createError, isCreated, isImporting, importFile, create, updateScheduling } = useJobImport(apiBaseUrl, materialFilter);
+  const { artifact, extractedMetadata, provenance, diagnostics, missingPlanningValues, jobs, cockpit, cockpitError, createError, refreshWarning, isCreated, isImporting, isCreating, importFile, create, updateScheduling } = useJobImport(apiBaseUrl, materialFilter);
+
+  useEffect(() => {
+    if (refreshWarning) {
+      setRefreshWarningDismissed(false);
+      if (isCreated) setSuccessDismissed(false);
+    }
+  }, [refreshWarning, isCreated]);
 
   useEffect(() => {
     let isActive = true;
@@ -233,8 +247,10 @@ function AppContent() {
 
     try {
       await importFile(file);
+      setImportDetailsOpen(true);
       setImportError(null);
       setRequirementErrors([]);
+      setInvalidVolumeAxes([]);
       importForm.reset({
         planningValues: Object.fromEntries(Object.keys(importForm.getValues("planningValues")).map((key) => [key, ""])),
         requireEnclosure: false, requireHardenedNozzle: false, materialColor: "", materialAmount: "",
@@ -257,6 +273,7 @@ function AppContent() {
     if (materialAmount.trim() && (!Number.isFinite(Number(materialAmount)) || Number(materialAmount) <= 0)) errors.push("Enter a positive finite material amount.");
     const volumeValues = [requiredVolume.x, requiredVolume.y, requiredVolume.z];
     const hasVolumeRequirement = volumeValues.some((value) => value.trim());
+    setInvalidVolumeAxes(hasVolumeRequirement ? (["x", "y", "z"] as const).filter((axis) => !requiredVolume[axis].trim() || !Number.isFinite(Number(requiredVolume[axis])) || Number(requiredVolume[axis]) <= 0) : []);
     if (hasVolumeRequirement && volumeValues.some((value) => !value.trim() || !Number.isFinite(Number(value)) || Number(value) <= 0)) errors.push("Enter positive finite values for all three build volume dimensions (X, Y, and Z).");
     setRequirementErrors(errors);
     if (errors.length) return;
@@ -268,6 +285,8 @@ function AppContent() {
     };
     const submittedValues = Object.fromEntries(Object.entries(planningValues).filter(([, value]) => value.trim()));
     if (!submittedValues.nozzleDiameter?.trim()) delete submittedValues.nozzleDiameter;
+    setSuccessDismissed(false);
+    setCreateErrorDismissed(false);
     await create(artifact.id, submittedValues, Object.keys(requirements).length ? requirements : undefined);
   }
 
@@ -531,18 +550,23 @@ function AppContent() {
               <h2 id="guided-import-heading" className="mt-1 text-2xl font-bold tracking-tight">Guided import</h2>
               <p className="mt-1 text-sm text-slate-600">Create a complete job from one uploaded G-code file.</p>
             </div>
-            <StatusPill tone={artifact ? "ready" : "neutral"}>{artifact ? "Uploaded" : "Awaiting file"}</StatusPill>
+            <StatusPill tone={artifact && !isCreated ? "ready" : "neutral"}>{artifact && !isCreated ? "Uploaded" : "Awaiting file"}</StatusPill>
           </div>
-          <Stepper activeStep={artifact ? 2 : 0} />
+          <Stepper activeStep={artifact && !isCreated ? 2 : 0} />
           <div className="mt-6 grid gap-4">
             <FormField label="G-code file">
             <input
+              ref={importFileInput}
               type="file"
               accept=".gcode"
               aria-label="G-code file"
               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-              disabled={isImporting}
-              onChange={(event) => void handleImportGcode(event.target.files?.[0])}
+              disabled={isImporting || (isCreating && !isCreated)}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                void handleImportGcode(file);
+              }}
             />
             </FormField>
           {isImporting && (
@@ -551,7 +575,9 @@ function AppContent() {
             </p>
           )}
            {importError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{importError}</p>}
-            {artifact && Object.entries(extractedMetadata).map(([key, value]) => (
+          {artifact && !isCreated && importDetailsOpen && <SetupDialog title="Import details" onClose={() => { if (!isCreating) setImportDetailsOpen(false); }}>
+            <div className="grid gap-4">
+            {artifact && !isCreated && Object.entries(extractedMetadata).map(([key, value]) => (
              <Fragment key={key}>
                <FormField label={formatPlanningValueLabel(key)}>
                  <input
@@ -563,28 +589,32 @@ function AppContent() {
                 {provenance[key] && <p className="text-sm text-slate-500">Source: {provenance[key].parser}, {provenance[key].sourceKey}</p>}
               </Fragment>
             ))}
-           {artifact && diagnostics.map((diagnostic) => (
+           {artifact && !isCreated && diagnostics.map((diagnostic) => (
              <p key={`${diagnostic.code}-${diagnostic.sourceKey}`} className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
                {`${diagnostic.code.replace(/_/g, " ").replace(/^./, (letter) => letter.toUpperCase())}: ${diagnostic.sourceKey}`}
              </p>
            ))}
-           {artifact && missingPlanningValues.map((value) => (
+           {artifact && !isCreated && missingPlanningValues.map((value) => (
             <Fragment key={value}>
               <p className="text-sm text-slate-600">{`${formatPlanningValueLabel(value)} is required.`}</p>
               <FormField label={formatPlanningValueLabel(value)}>
                 <input
                   className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                  aria-invalid={value === "nozzleDiameter" && requirementErrors.includes("Enter a positive finite nozzle diameter.") || undefined}
+                  aria-describedby={value === "nozzleDiameter" && requirementErrors.includes("Enter a positive finite nozzle diameter.") ? "nozzle-error" : undefined}
                   {...importForm.register(`planningValues.${value}`)}
                 />
+                {value === "nozzleDiameter" && requirementErrors.includes("Enter a positive finite nozzle diameter.") && <span id="nozzle-error" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">Enter a positive finite nozzle diameter.</span>}
               </FormField>
             </Fragment>
            ))}
-           {artifact && extractedMetadata.nozzleDiameter == null && !missingPlanningValues.includes("nozzleDiameter") && (
+           {artifact && !isCreated && extractedMetadata.nozzleDiameter == null && !missingPlanningValues.includes("nozzleDiameter") && (
              <FormField label="Nozzle diameter">
-               <input type="number" min="0" step="any" {...importForm.register("planningValues.nozzleDiameter")} />
+               <input className={importInputClass} type="number" min="0" step="any" aria-invalid={requirementErrors.includes("Enter a positive finite nozzle diameter.") || undefined} aria-describedby={requirementErrors.includes("Enter a positive finite nozzle diameter.") ? "nozzle-error" : undefined} {...importForm.register("planningValues.nozzleDiameter")} />
+               {requirementErrors.includes("Enter a positive finite nozzle diameter.") && <span id="nozzle-error" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">Enter a positive finite nozzle diameter.</span>}
              </FormField>
            )}
-           {artifact && (
+           {artifact && !isCreated && (
              <>
               <label>
                  <input type="checkbox" {...importForm.register("requireEnclosure")} />
@@ -595,33 +625,43 @@ function AppContent() {
                 Require hardened nozzle
               </label>
               <FormField label="Material color">
-                 <input {...importForm.register("materialColor")} />
+                 <input className={importInputClass} {...importForm.register("materialColor")} />
               </FormField>
               <FormField label="Material amount (grams)">
-                 <input type="number" min="0" {...importForm.register("materialAmount")} />
+                 <input className={importInputClass} type="number" min="0" aria-invalid={requirementErrors.includes("Enter a positive finite material amount.") || undefined} aria-describedby={requirementErrors.includes("Enter a positive finite material amount.") ? "material-amount-error" : undefined} {...importForm.register("materialAmount")} />
+                 {requirementErrors.includes("Enter a positive finite material amount.") && <span id="material-amount-error" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">Enter a positive finite material amount.</span>}
               </FormField>
               {(["x", "y", "z"] as const).map((axis) => (
                 <FormField key={axis} label={`Minimum build volume ${axis.toUpperCase()}`}>
-                  <input type="number" min="0" step="any" {...importForm.register(`requiredVolume.${axis}`)} />
+                  <input className={importInputClass} type="number" min="0" step="any" aria-invalid={invalidVolumeAxes.includes(axis) || undefined} aria-describedby={invalidVolumeAxes.includes(axis) ? `volume-${axis}-error` : undefined} {...importForm.register(`requiredVolume.${axis}`)} />
+                  {invalidVolumeAxes.includes(axis) && <span id={`volume-${axis}-error`} className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">Enter a positive finite volume value.</span>}
                 </FormField>
               ))}
               {requirementErrors.length > 0 && <div role="alert">{requirementErrors.map((error) => <p key={error}>{error}</p>)}</div>}
               {(missingPlanningValues.length > 0 || requirementErrors.length === 0) && <ReasonList reasons={missingPlanningValues.length ? ["Complete the required planning values before creating the job."] : ["This job has all required planning values."]} />}
               <Button
                 type="button"
-                disabled={isImporting || hasBlankPlanningValue}
+                disabled={isImporting || isCreating || hasBlankPlanningValue}
                 onClick={() => void handleCreateJob()}
               >
                 Create job
               </Button>
-              {isCreated && (
-                <p role="status" aria-label="Job created" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-800">
-                  Job created
-                </p>
-              )}
-              {createError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{createError}</p>}
             </>
           )}
+            </div>
+          </SetupDialog>}
+          {!isCreated && importDetailsOpen && createError && !createErrorDismissed && <SetupDialog title="Job creation failed" onClose={() => setCreateErrorDismissed(true)}>
+            <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{createError}</p>
+          </SetupDialog>}
+          {isCreated && !successDismissed && <SetupDialog title="Job created" onClose={() => { setSuccessDismissed(true); importFileInput.current?.focus(); }}>
+            <p role="status" aria-label="Job created" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-800">
+              Job created
+            </p>
+            {refreshWarning && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{refreshWarning}</p>}
+          </SetupDialog>}
+          {!isCreated && refreshWarning && !refreshWarningDismissed && <SetupDialog title="Queue refresh failed" onClose={() => setRefreshWarningDismissed(true)}>
+            <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{refreshWarning}</p>
+          </SetupDialog>}
           </div>
         </Card>
         <OperatorSetup apiBaseUrl={apiBaseUrl} />
