@@ -38,3 +38,10 @@ See `docs/agents/triage-labels.md`.
 
 Single-context: `docs/CONTEXT.md` and `docs/adr/`.
 See `docs/agents/domain.md`.
+
+### Graphify
+
+For codebase navigation, use a current graph for this checkout when available;
+verify findings against source and fall back to normal search if it is missing
+or stale. Follow `/Users/chof/development/home/docs/graphify.md` before building
+or refreshing a graph. Existing project workflow and verification still apply.
