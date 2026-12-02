@@ -432,7 +432,7 @@ try {
                 {
                   timeoutMs: setupHookTimeoutMs,
                   command:
-                    "python3 -m pip --version && python3 -m venv .sandcastle/tmp/sandcastle-venv-check && rm -rf .sandcastle/tmp/sandcastle-venv-check && uv --version && node --version && npm --version && pnpm --version && tsx --version && gh --version",
+                    "python3 -m pip --version && python3 -m venv .sandcastle/tmp/sandcastle-venv-check && rm -rf .sandcastle/tmp/sandcastle-venv-check && uv --version && node --version && npm --version && pnpm --version && tsx --version && gh --version && ansible-playbook --version",
                 },
                 ...(installProjectDeps
                   ? [

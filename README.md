@@ -82,7 +82,7 @@ The sandbox also installs Node dependencies with pnpm before the agent starts, s
 
 This repository is pnpm-managed: `pnpm-lock.yaml` is the sole Node lockfile, `package.json` pins the pnpm release, and `pnpm-workspace.yaml` declares permitted dependency build scripts. Agents normally run root check commands rather than invoking a package manager directly. They may add an issue-required, named project dependency with `pnpm` when they commit the manifest and lockfile together and document why. Python dependency additions use `uv add` or `uv lock`, with `backend/pyproject.toml` and `backend/uv.lock` committed together.
 
-Build the local Sandcastle Docker image after changing `.sandcastle/Dockerfile`:
+The Docker image includes Ansible for deployment work; sandbox startup checks that `ansible-playbook` is available. Build the local Sandcastle Docker image after changing `.sandcastle/Dockerfile`:
 
 ```sh
 pnpm run sandcastle:docker:build
