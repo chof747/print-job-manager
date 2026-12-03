@@ -53,6 +53,11 @@ it("styles file, planning, and create controls as prototype-aligned keyboard-foc
 
   expect(await screen.findByLabelText(/^material$/i)).toHaveClass(...controlClasses);
   expect(screen.getByLabelText(/estimated duration/i)).toHaveClass(...controlClasses);
+  for (const label of [/nozzle diameter/i, /material color/i, /material amount/i, /minimum build volume [xyz]/i]) {
+    for (const input of screen.getAllByLabelText(label)) {
+      expect(input).toHaveClass(...controlClasses, "rounded-xl", "px-3", "py-2", "shadow-sm");
+    }
+  }
   expect(screen.getByRole("button", { name: /create job/i })).toHaveClass(
     "border-indigo-600",
     "bg-indigo-600",

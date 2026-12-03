@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "../src/app";
@@ -406,6 +406,15 @@ describe("G-code import", () => {
     fireEvent.click(screen.getByRole("button", { name: /create job/i }));
 
     expect(await screen.findByText(/unable to create job/i)).toBeVisible();
+    expect(screen.getByRole("dialog", { name: /import/i })).toBeVisible();
+    expect(screen.getByLabelText(/^material$/i)).toHaveValue("PLA");
+    expect(screen.getByRole("button", { name: /create job/i })).toBeEnabled();
+    const errorDialog = screen.getByText(/unable to create job/i).closest('[role="dialog"]');
+    expect(errorDialog).not.toBe(screen.getByRole("dialog", { name: /import/i }));
+    expect(errorDialog).not.toBeNull();
+    if (!errorDialog) throw new Error("Creation failure must be in a dismissible overlay");
+    fireEvent.click(within(errorDialog).getByRole("button", { name: /close|dismiss/i }));
+    expect(screen.getByLabelText(/^material$/i)).toHaveValue("PLA");
   });
 
   it("shows missing planning values from a create validation failure as text", async () => {

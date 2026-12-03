@@ -8,6 +8,43 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("associates invalid nozzle and material amount feedback with their inputs", async () => {
+  const base = "http://localhost:8000/api/v1";
+  const json = (body: unknown, status = 200) => ({
+    ok: status >= 200 && status < 300, status,
+    headers: { get: () => "application/json" }, json: async () => body,
+  });
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === "/runtime-config.json") return json({ apiBaseUrl: base });
+    if (url === `${base}/health`) return json({ status: "ok" });
+    if (url === `${base}/config`) return json({ appName: "print-job-manager" });
+    if (url === `${base}/queue`) return json({ jobs: [] });
+    if (url === `${base}/cockpit`) return json({ activeJobs: [], failures: [], recentHistory: [] });
+    if (url === `${base}/import` && init?.method === "POST") {
+      return json({ artifact: { id: "artifact-1", filename: "part.gcode" }, extractedMetadata: { material: "PLA" }, missingPlanningValues: [], diagnostics: [] }, 201);
+    }
+    throw new Error(`Unexpected fetch: ${url}`);
+  }));
+
+  render(<App />);
+  fireEvent.change(await screen.findByLabelText(/g-code file/i), {
+    target: { files: [new File(["G28"], "part.gcode")] },
+  });
+  const nozzle = await screen.findByLabelText(/nozzle diameter/i);
+  const amount = screen.getByLabelText(/material amount/i);
+  fireEvent.change(nozzle, { target: { value: "-1" } });
+  fireEvent.change(amount, { target: { value: "-2" } });
+  fireEvent.click(screen.getByRole("button", { name: /create job/i }));
+
+  expect(nozzle).toHaveAttribute("aria-invalid", "true");
+  expect(nozzle).toHaveAccessibleDescription(/positive.*nozzle/i);
+  expect(amount).toHaveAttribute("aria-invalid", "true");
+  expect(amount).toHaveAccessibleDescription(/positive.*material amount/i);
+  expect(nozzle).toHaveValue(-1);
+  expect(amount).toHaveValue(-2);
+});
+
 it("allows declaring nozzle diameter when import metadata does not contain it", async () => {
   const base = "http://localhost:8000/api/v1";
   const job = {
