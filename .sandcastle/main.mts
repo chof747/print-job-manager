@@ -168,6 +168,29 @@ const isSandcastleWorktree = (worktreePath: string) => {
 const getWorktreeBranch = (worktreePath: string) =>
   getWorktrees().find((worktree) => resolve(worktree.path) === resolve(worktreePath))?.branch;
 
+const findResumeWorktree = (branch: string): string | undefined => {
+  const existing = getWorktrees().find((worktree) => worktree.branch === branch);
+  if (existing) return existing.path;
+
+  const remote = execFileSync("git", ["ls-remote", "--heads", "origin", `refs/heads/${branch}`], { encoding: "utf8" }).trim();
+  if (!remote) return undefined;
+  execFileSync("git", ["fetch", "origin", `refs/heads/${branch}:refs/remotes/origin/${branch}`], { stdio: "inherit" });
+  const remoteSha = remote.split(/\s+/)[0];
+  let localSha: string | undefined;
+  try {
+    localSha = execFileSync("git", ["rev-parse", "--verify", `refs/heads/${branch}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch { /* No local branch yet. */ }
+  if (localSha && localSha !== remoteSha) {
+    throw new Error(`Local and remote ${branch} differ; resolve the branch state before resuming.`);
+  }
+  const path = resolve(".sandcastle/worktrees", `resume-issue-${randomUUID()}`);
+  mkdirSync(resolve(".sandcastle/worktrees"), { recursive: true });
+  execFileSync("git", localSha
+    ? ["worktree", "add", path, branch]
+    : ["worktree", "add", "-b", branch, path, `refs/remotes/origin/${branch}`], { stdio: "inherit" });
+  return path;
+};
+
 const removeFinalizedWorktree = (issue: GitHubIssue, branch: string) => {
   try {
     const labels = gh([
@@ -183,7 +206,7 @@ const removeFinalizedWorktree = (issue: GitHubIssue, branch: string) => {
     ]).split("\n");
     const finalized =
       !labels.includes(readyLabel) &&
-      (labels.includes("ready-for-qa") || labels.includes("needs-info"));
+      labels.includes("ready-for-qa");
     const prNumber = gh([
       "pr",
       "list",
@@ -216,6 +239,9 @@ const removeFinalizedWorktree = (issue: GitHubIssue, branch: string) => {
     console.warn(`[sandcastle] Could not remove finalized worktree: ${String(error)}`);
   }
 };
+
+const blockedRunContract = `Current blocked-run contract (takes precedence over older worktree instructions):
+Any unresolved HILT decision blocks PR creation. Do not retry blocked work; finish safe independent work. Checkpoint partial changes in an intermediate commit and push the issue branch, preserving the worktree if this fails. Comment on the issue with all blockers, attempts, decisions or actions needed, verification, branch, checkpoint, worktree, and failures. Tell the resolver to remove requires-attention and add ${readyLabel} after resolving all blockers on the issue. Create requires-attention if missing, add it and remove ${readyLabel}. Print the blocker, resolution, checkpoint and any failed writes; if the comment fails print its full intended contents. Stop even if a write fails. Emit <promise>BLOCKED</promise>, never the success signal, for HILT, environment blockers, or exhausted retries.`;
 
 const buildIssuePrompt = (issue: GitHubIssue) => `Work in this repository as the ralph-loop orchestrator.
 
@@ -250,11 +276,13 @@ Keep changes minimal and pragmatic.
 Do not directly implement production code or write tests as the orchestrator.
 Coordinate the tester, coder, reviewer, and handover roles according to the Ralph Loop Instructions.
 
+${blockedRunContract}
+
 Completion gate:
 
-Do not output <promise>COMPLETE</promise> after implementation/checks only. You may output <promise>COMPLETE</promise> only after the finalization flow is complete: final QA checklist gathered, final review completed, all AFK findings fixed, changes committed, branch pushed, PR created, PR body includes Closes #${issue.number} and the QA checklist, handover comment posted on the PR, issue labels updated, and any HILT findings documented on the PR. The launcher performs guarded Sandcastle-worktree cleanup after this finalization.
+Do not output <promise>COMPLETE</promise> after implementation/checks only. You may output <promise>COMPLETE</promise> only after final QA, review, all AFK findings fixed, all HILT decisions resolved, changes committed and pushed, PR created with Closes #${issue.number} and QA checklist, handover posted, and issue labels updated.
 
-If you cannot create the PR or update GitHub, do not output <promise>COMPLETE</promise>. Report the blocker instead.`;
+If blocked, follow the incomplete AFK runs procedure, print the blocker and resolution, and output <promise>BLOCKED</promise>, even if GitHub writes fail. Never output the success signal for blocked work.`;
 
 const buildResumePrompt = (issue: GitHubIssue) => `Work in this existing preserved Sandcastle worktree as the ralph-loop orchestrator.
 
@@ -284,6 +312,8 @@ If docs/TECH_STACK.md is not present in this older worktree, use the accepted st
 
 Sandbox tooling rule: do not bootstrap pip, Python venv support, Node, npm, system packages, or OS package managers. Do not download installer scripts such as get-pip.py. If required sandbox tooling is missing, stop and report an environment blocker instead of mutating user-local tooling or project files to compensate. The narrow exception is an issue-required project dependency: use the committed package manager to add a named dependency, update and commit its manifest and lockfile together, and state the justification in handover. For Python, use uv add/uv lock rather than pip install.
 
+${blockedRunContract}
+
 GitHub write rule: use the gh CLI for GitHub writes: git push, gh pr create, gh pr comment, and gh issue edit. Do not use separate GitHub MCP/tool calls for branch, PR, comment, or label writes during Sandcastle finalization. The sandbox configures gh auth setup-git so plain git push can authenticate through the GitHub CLI credential helper.
 
 If .sandcastle/agents/tester.md is not present in this older worktree, use this fallback test-appropriateness rule: committed tests must not invoke recursive check commands, package-manager install commands, dev servers, watchers, or the same test command currently running. Replace such tests with static assertions, such as parsing package.json for expected script keys and command shapes. Verify dev-server startup with bounded smoke commands during the run and include those steps in the final QA checklist instead of committing server-startup tests.
@@ -301,13 +331,13 @@ Resume finalization contract:
 
 - Do not treat implementation/checks as complete.
 - Before final completion, obtain or construct a final manual QA checklist for the PR body.
-- Run or summarize final review status. Fix all AFK findings before PR creation. HILT findings do not block PR creation, but require a draft PR and a separate HILT findings PR comment.
-- Commit once with a concise issue-based message.
+- Run or summarize final review status. Fix all AFK findings and resolve all HILT decisions on the issue before PR creation.
+- Commit remaining changes with a concise issue-based message; retain intermediate checkpoints.
 - Push the current branch using git push -u origin HEAD.
 - Create a PR using gh pr create; the body must include Closes #${issue.number}, implemented behavior summary, automated verification, and the full manual QA checklist.
 - Post a separate handover PR comment using gh pr comment.
 - Remove ready-for-agent from the issue using gh issue edit.
-- Add ready-for-qa when no HILT findings remain, or needs-info when HILT findings remain using gh issue edit. Create only those labels if missing.
+- Add ready-for-qa using gh issue edit. Create only ready-for-qa and requires-attention if missing.
 
 Issue body:
 ${issue.body || "(empty)"}
@@ -321,9 +351,9 @@ ${
 
 Completion gate:
 
-Do not output <promise>COMPLETE</promise> after implementation/checks only. You may output <promise>COMPLETE</promise> only after the finalization flow is complete: final QA checklist gathered, final review completed, all AFK findings fixed, changes committed, branch pushed, PR created, PR body includes Closes #${issue.number} and the QA checklist, handover comment posted on the PR, issue labels updated, and any HILT findings documented on the PR. The launcher performs guarded Sandcastle-worktree cleanup after this finalization.
+Do not output <promise>COMPLETE</promise> after implementation/checks only. You may output <promise>COMPLETE</promise> only after final QA, review, all AFK findings fixed, all HILT decisions resolved, changes committed and pushed, PR created with Closes #${issue.number} and QA checklist, handover posted, and issue labels updated.
 
-If you cannot create the PR or update GitHub, do not output <promise>COMPLETE</promise>. Report the blocker instead.`;
+If blocked, follow the incomplete AFK runs procedure, print the blocker and resolution, and output <promise>BLOCKED</promise>, even if GitHub writes fail. Never output the success signal for blocked work.`;
 
 const useDockerSandbox = process.env.SANDCASTLE_SANDBOX === "docker";
 
@@ -390,15 +420,16 @@ const selectedIssue = process.env.SANDCASTLE_PROMPT
     ? getIssue(process.env.SANDCASTLE_ISSUE_NUMBER)
     : getNextIssue();
 
-const prompt = process.env.SANDCASTLE_PROMPT ?? (existingWorktreePath ? buildResumePrompt(selectedIssue!) : buildIssuePrompt(selectedIssue!));
+const resumeWorktreePath = existingWorktreePath ?? (selectedIssue && process.env.SANDCASTLE_DRY_RUN !== "true" ? findResumeWorktree(getIssueBranchName(selectedIssue)) : undefined);
+const prompt = process.env.SANDCASTLE_PROMPT ?? (resumeWorktreePath ? buildResumePrompt(selectedIssue!) : buildIssuePrompt(selectedIssue!));
 const branchStrategy = selectedIssue
-  ? existingWorktreePath
+  ? resumeWorktreePath
     ? { type: "head" as const }
     : { type: "branch" as const, branch: getIssueBranchName(selectedIssue) }
   : { type: "merge-to-head" as const };
 const issueBranch = selectedIssue
-  ? existingWorktreePath
-    ? getWorktreeBranch(existingWorktreePath)
+  ? resumeWorktreePath
+    ? getWorktreeBranch(resumeWorktreePath)
     : getIssueBranchName(selectedIssue)
   : undefined;
 
@@ -407,18 +438,33 @@ if (process.env.SANDCASTLE_DRY_RUN === "true") {
   process.exit(0);
 }
 
+let finalized = false;
+const reportLauncherBlocker = (reason: string) => {
+  if (!selectedIssue) return;
+  const worktree = getWorktrees().find((candidate) => candidate.branch === issueBranch)?.path ?? resumeWorktreePath ?? "unknown";
+  const body = `## AFK run blocked\n\n${reason}\n\nInspect the run output and preserved worktree to identify the remaining blocker and verification status; completion was not established. Branch: ${issueBranch ?? "unknown"}. Worktree: ${worktree}. Partial work may not have been committed or pushed; preserve it and inspect git status before resuming.\n\nAfter resolving all blockers on this issue, remove requires-attention and add ${readyLabel} to resume.`;
+  console.error(body);
+  try { gh(["issue", "comment", String(selectedIssue.number), "--repo", repo, "--body", body]); }
+  catch (error) { console.error(`[sandcastle] Could not post issue comment: ${String(error)}`); }
+  try {
+    try { gh(["label", "create", "requires-attention", "--repo", repo, "--description", "An AFK run needs attention before it can continue."]); }
+    catch { /* The label may already exist; the issue edit reports other failures. */ }
+    gh(["issue", "edit", String(selectedIssue.number), "--repo", repo, "--add-label", "requires-attention", "--remove-label", readyLabel]);
+  } catch (error) { console.error(`[sandcastle] Could not add requires-attention and remove ${readyLabel}: ${String(error)}`); }
+};
 try {
   if (authExportDir) {
     mkdirSync(authExportDir, { mode: 0o700 });
     const credentials = execFileSync("opencode", ["auth", "export", "openai"]);
     writeFileSync(authExportPath, credentials, { mode: 0o600 });
   }
-  await run({
+  const result = await run({
     agent: opencode("openai/gpt-6.1-terra"),
     branchStrategy,
-    ...(existingWorktreePath ? { cwd: existingWorktreePath } : {}),
+    ...(resumeWorktreePath ? { cwd: resumeWorktreePath } : {}),
     idleTimeoutSeconds,
     maxIterations,
+    completionSignal: ["<promise>COMPLETE</promise>", "<promise>BLOCKED</promise>"],
     sandbox: createSandbox(),
     ...(useDockerSandbox
       ? {
@@ -463,11 +509,19 @@ try {
       verbose: logVerbose,
     },
   });
+  if (result.completionSignal !== "<promise>COMPLETE</promise>") {
+    console.error(`[sandcastle] BLOCKED: issue #${selectedIssue?.number ?? "unknown"} was not completed. ${result.completionSignal ? "See the blocker and resolution above." : "Iteration limit reached without a completion signal; inspect the run output and preserved worktree."}`);
+    if (!result.completionSignal) reportLauncherBlocker("The run reached its iteration limit without a completion or blocked signal.");
+    process.exitCode = 1;
+  } else finalized = true;
+} catch (error) {
+  reportLauncherBlocker(`The launcher or sandbox failed: ${String(error)}`);
+  process.exitCode = 1;
 } finally {
   if (authExportDir) {
     rmSync(authExportDir, { recursive: true, force: true });
   }
-  if (selectedIssue && issueBranch) {
+  if (finalized && selectedIssue && issueBranch) {
     removeFinalizedWorktree(selectedIssue, issueBranch);
   }
 }
