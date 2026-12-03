@@ -9,7 +9,7 @@ type MaterialForm = { materialType: string; color: string; amount: string };
 
 const inputClass = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400";
 
-export function SetupDialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function SetupDialog({ title, onClose, children, fallbackFocusSelector }: { title: string; onClose: () => void; children: ReactNode; fallbackFocusSelector?: string }) {
   const dialog = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -17,8 +17,12 @@ export function SetupDialog({ title, onClose, children }: { title: string; onClo
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const element = dialog.current;
-    element?.querySelector<HTMLElement>("input, button")?.focus();
+    const parentDialog = element?.parentElement?.closest<HTMLElement>('[role="dialog"][aria-modal="true"]');
+    const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+    if (dialogs[dialogs.length - 1] === element) element?.querySelector<HTMLElement>("input, button")?.focus();
     function handleKey(event: KeyboardEvent) {
+      const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+      if (dialogs[dialogs.length - 1] !== element) return;
       if (event.key === "Escape") {
         event.preventDefault();
         close.current();
@@ -31,7 +35,12 @@ export function SetupDialog({ title, onClose, children }: { title: string; onClo
       }
     }
     document.addEventListener("keydown", handleKey);
-    return () => { document.removeEventListener("keydown", handleKey); previous?.focus(); };
+    return () => {
+      document.removeEventListener("keydown", handleKey);
+      if (parentDialog && !parentDialog.contains(previous)) {
+        (parentDialog.querySelector<HTMLElement>(fallbackFocusSelector ?? "input:not(:disabled), select:not(:disabled), textarea:not(:disabled)") ?? parentDialog.querySelector<HTMLElement>("button:not(:disabled)"))?.focus();
+      } else previous?.focus();
+    };
   }, []);
 
   return <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
