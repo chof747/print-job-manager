@@ -56,13 +56,12 @@ function parseTags(input: string): string[] {
         }
       }
       while (index < input.length && /\s/.test(input[index])) index++;
-      if (!closed || (index < input.length && input[index] !== ",")) {
-        throw new Error("Invalid quoted tag");
-      }
+      if (!closed) throw new Error("Add a closing quote to the tag.");
+      if (index < input.length && input[index] !== ",") throw new Error("Separate quoted tags with commas.");
       tags.push(tag);
     } else {
       while (index < input.length && input[index] !== ",") {
-        if (input[index] === '"') throw new Error("Invalid quoted tag");
+        if (input[index] === '"') throw new Error("Place quotes around the entire tag and close the quote.");
         tag += input[index++];
       }
       if (tag.trim()) tags.push(tag.trim());
@@ -157,7 +156,17 @@ function AppContent() {
   const [refreshWarningDismissed, setRefreshWarningDismissed] = useState(false);
   const importFileInput = useRef<HTMLInputElement>(null);
   const editingSession = useRef(0);
+  const schedulingEditButton = useRef<HTMLButtonElement | null>(null);
+  const pendingSchedulingSession = useRef<number | null>(null);
+  const [pendingSession, setPendingSession] = useState<number | null>(null);
+  const schedulingSaveButton = useRef<HTMLButtonElement>(null);
+  const restoreSchedulingSaveFocus = useRef(false);
   const [schedulingError, setSchedulingError] = useState<string | null>(null);
+  const [priorityError, setPriorityError] = useState<string | null>(null);
+  const [schedulingSaveError, setSchedulingSaveError] = useState<string | null>(null);
+  const [tagsError, setTagsError] = useState<string | null>(null);
+  const [printerLoadErrorDismissed, setPrinterLoadErrorDismissed] = useState(false);
+  const [noPrintersDismissed, setNoPrintersDismissed] = useState(false);
   const { register, reset, getValues, watch } = useForm<SchedulingFormValues>({
     defaultValues: { priority: "", dueDate: "", notes: "", tags: "", assignmentMode: "", printerId: "" },
   });
@@ -170,6 +179,13 @@ function AppContent() {
       if (isCreated) setSuccessDismissed(false);
     }
   }, [refreshWarning, isCreated]);
+
+  useEffect(() => {
+    if (!schedulingSaveError && restoreSchedulingSaveFocus.current) {
+      restoreSchedulingSaveFocus.current = false;
+      schedulingSaveButton.current?.focus();
+    }
+  }, [schedulingSaveError]);
 
   useEffect(() => {
     let isActive = true;
@@ -397,19 +413,32 @@ function AppContent() {
 
   async function handleSaveScheduling(job: (typeof jobs)[number]) {
     const session = editingSession.current;
+    if (pendingSchedulingSession.current === session) return;
     const { priority, dueDate, notes, tags, assignmentMode, printerId } = getValues();
     const printerAssignment = assignmentMode ? { mode: assignmentMode, printerId } : null;
     setSchedulingError(null);
+    setPriorityError(null);
+    setSchedulingSaveError(null);
+    setTagsError(null);
     if (!priority.trim()) {
-      setSchedulingError("Priority is required");
+      setPriorityError("Priority is required");
       return;
     }
     if (assignmentMode && !printers.data?.includes(printerId)) {
       setSchedulingError("Select a registered printer for this assignment.");
       return;
     }
+    let parsedTags: string[];
     try {
-      const parsedTags = parseTags(tags);
+      parsedTags = parseTags(tags);
+    } catch (error: unknown) {
+      setTagsError(error instanceof Error ? error.message : "Check the tag format.");
+      return;
+    }
+    pendingSchedulingSession.current = session;
+    schedulingSaveButton.current?.closest('[role="dialog"]')?.querySelector<HTMLButtonElement>('button')?.focus();
+    setPendingSession(session);
+    try {
       const updatedJob = await updateScheduling(job, {
       ...(Number(priority) !== job.schedulingData.priority ? { priority: Number(priority) } : {}),
       ...(dueDate !== (job.schedulingData.dueDate ?? "") ? { dueDate: dueDate || null } : {}),
@@ -418,11 +447,18 @@ function AppContent() {
       ...(JSON.stringify(printerAssignment) !== JSON.stringify(job.schedulingData.printerAssignment ?? null) ? { printerAssignment } : {}),
       });
       if (updatedJob && editingSession.current === session) {
-        setEditingJob((currentJob) => currentJob?.id === job.id ? updatedJob : currentJob);
+        setEditingJob((currentJob) => currentJob?.id === job.id ? null : currentJob);
+      } else if (!updatedJob && editingSession.current === session) {
+        setSchedulingSaveError("Unable to confirm the scheduling update.");
       }
     } catch (error: unknown) {
       if (editingSession.current === session) {
-        setSchedulingError(error instanceof Error ? error.message : "Unable to update job scheduling");
+        setSchedulingSaveError(error instanceof Error ? error.message : "Unable to update job scheduling");
+      }
+    } finally {
+      if (pendingSchedulingSession.current === session) {
+        pendingSchedulingSession.current = null;
+        setPendingSession(null);
       }
     }
   }
@@ -460,6 +496,8 @@ function AppContent() {
                 </div>
                 <p className="mt-1 text-sm text-slate-500">Priority: {job.schedulingData.priority}</p>
                 {job.schedulingData.dueDate && <p>Due date: {job.schedulingData.dueDate}</p>}
+                {job.schedulingData.notes && <p>Notes: {job.schedulingData.notes}</p>}
+                {!!job.schedulingData.tags?.length && <p>Tags: {job.schedulingData.tags.join(", ")}</p>}
                 {typeof job.executionData.material === "string" && <p>Material: {job.executionData.material}</p>}
                 {job.schedulingData.printerAssignment && (
                   <p>Printer: {job.schedulingData.printerAssignment.mode} {job.schedulingData.printerAssignment.printerId}</p>
@@ -467,15 +505,46 @@ function AppContent() {
                 <Button type="button" onClick={() => void handleJobDetails(job.id, "active")}>Details</Button>
                 {renderJobDetails(job.id, "active")}
                 {job.state === "ready" && (
-                  editingJob?.id === job.id ? (
-                    <div className="mt-3 flex items-end gap-3">
+                  <>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="mt-3"
+                      onClick={(event) => {
+                        schedulingEditButton.current = event.currentTarget;
+                        editingSession.current++;
+                        setEditingJob(job);
+                        setSchedulingError(null);
+                        setPriorityError(null);
+                        setSchedulingSaveError(null);
+                        setTagsError(null);
+                        setPrinterLoadErrorDismissed(false);
+                        setNoPrintersDismissed(false);
+                        reset({
+                          priority: String(job.schedulingData.priority),
+                          dueDate: job.schedulingData.dueDate ?? "",
+                          notes: job.schedulingData.notes ?? "",
+                          tags: formatTags(job.schedulingData.tags ?? []),
+                          assignmentMode: job.schedulingData.printerAssignment?.mode ?? "",
+                          printerId: job.schedulingData.printerAssignment?.printerId ?? "",
+                        });
+                      }}
+                    >
+                      Edit scheduling
+                    </Button>
+                  {editingJob?.id === job.id && (
+                    <SetupDialog title="Edit scheduling" onClose={() => { editingSession.current++; setEditingJob(null); schedulingEditButton.current?.focus(); }}>
+                    <fieldset disabled={pendingSession === editingSession.current} className="grid gap-3">
                       <FormField label="Priority">
                         <input
                           type="number"
                           className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                          aria-invalid={!!priorityError}
+                          aria-describedby={priorityError ? "scheduling-priority-error" : undefined}
                           {...register("priority")}
                         />
                       </FormField>
+                      {priorityError && <p id="scheduling-priority-error" role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{priorityError}</p>}
                       <FormField label="Due date">
                         <input
                           type="date"
@@ -492,8 +561,11 @@ function AppContent() {
                       <FormField label="Tags">
                         <input
                           className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                          aria-invalid={!!tagsError}
+                          aria-describedby={tagsError ? "scheduling-tags-error" : undefined}
                           {...register("tags")}
                         />
+                        {tagsError && <span id="scheduling-tags-error" role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{tagsError}</span>}
                       </FormField>
                       <FormField label="Assignment mode">
                         <select className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400" {...register("assignmentMode")}>
@@ -504,39 +576,28 @@ function AppContent() {
                       </FormField>
                       {assignmentMode !== "" && (
                         <FormField label="Printer ID">
-                          <select className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400" {...register("printerId")}>
+                          <select aria-invalid={!!schedulingError} aria-describedby={schedulingError ? "scheduling-printer-error" : undefined} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400" {...register("printerId")}>
                             <option value="">Select a printer</option>
                             {(printers.data ?? []).map((id) => <option key={id} value={id}>{id}</option>)}
                           </select>
+                          {schedulingError && <span id="scheduling-printer-error" role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{schedulingError}</span>}
                         </FormField>
                       )}
-                      {assignmentMode !== "" && printers.isError && <p role="alert">Unable to load printers. Try refreshing the page.</p>}
-                      {assignmentMode !== "" && printers.isSuccess && printers.data.length === 0 && <p>No printers available. Set up a printer first.</p>}
-                      {schedulingError && <p role="alert">{schedulingError}</p>}
-                      <Button type="button" onClick={() => void handleSaveScheduling(editingJob)}>Save scheduling</Button>
-                    </div>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="mt-3"
-                      onClick={() => {
-                        editingSession.current++;
-                        setEditingJob(job);
-                        setSchedulingError(null);
-                        reset({
-                          priority: String(job.schedulingData.priority),
-                          dueDate: job.schedulingData.dueDate ?? "",
-                          notes: job.schedulingData.notes ?? "",
-                          tags: formatTags(job.schedulingData.tags ?? []),
-                          assignmentMode: job.schedulingData.printerAssignment?.mode ?? "",
-                          printerId: job.schedulingData.printerAssignment?.printerId ?? "",
-                        });
-                      }}
-                    >
-                      Edit scheduling
-                    </Button>
-                  )
+                      <Button ref={schedulingSaveButton} type="button" onClick={() => void handleSaveScheduling(editingJob)}>Save scheduling</Button>
+                    </fieldset>
+                    {assignmentMode !== "" && printers.isSuccess && printers.data.length === 0 && !noPrintersDismissed && <SetupDialog title="No printers available" fallbackFocusSelector={'select[name="assignmentMode"]:not(:disabled)'} onClose={() => setNoPrintersDismissed(true)}>
+                      <p role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-red-800">No printers available. Set up a printer first.</p>
+                    </SetupDialog>}
+                    {assignmentMode !== "" && printers.isError && !printerLoadErrorDismissed && <SetupDialog title="Printer loading failed" fallbackFocusSelector={'select[name="assignmentMode"]:not(:disabled)'} onClose={() => setPrinterLoadErrorDismissed(true)}>
+                      <p role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-red-800">Unable to load printers. Try again.</p>
+                      <Button type="button" disabled={printers.isFetching} onClick={() => void printers.refetch()}>Retry</Button>
+                    </SetupDialog>}
+                    {schedulingSaveError && <SetupDialog title="Save failed" onClose={() => { restoreSchedulingSaveFocus.current = true; setSchedulingSaveError(null); }}>
+                      <p role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-red-800">{schedulingSaveError} Please try again.</p>
+                    </SetupDialog>}
+                    </SetupDialog>
+                  )}
+                  </>
                 )}
               </div>
             ))}
