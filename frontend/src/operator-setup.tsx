@@ -2,12 +2,12 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
 
 import { useOperatorSetup } from "./use-operator-setup";
-import { Button, Card, FormField } from "./ui";
+import { Button, Card, FormField, inputStyle } from "./ui";
 
 type PrinterForm = { printerId: string; enclosure: boolean; hardenedNozzle: boolean; nozzleDiameter: string; buildVolume: { x: string; y: string; z: string } };
 type MaterialForm = { materialType: string; color: string; amount: string };
 
-const inputClass = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400";
+const inputClass = `w-full ${inputStyle}`;
 
 export function SetupDialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDivElement>(null);

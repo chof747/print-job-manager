@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { Button, FormField } from "./ui";
+import { Button, FormField, inputStyle } from "./ui";
 
 const groups = {
   "Job details": [
@@ -27,7 +27,7 @@ const groups = {
 
 type Group = keyof typeof groups;
 type Field = { key: string; label: string; type?: string; step?: string };
-const inputClass = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400";
+const inputClass = `w-full ${inputStyle}`;
 
 export function QueueFilters({ applied, onApply }: { applied: string; onApply: (filters: string) => void }) {
   const [open, setOpen] = useState(false);
