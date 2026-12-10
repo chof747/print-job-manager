@@ -123,6 +123,7 @@ Use the `gh` CLI for GitHub write operations during finalization:
 - push with `git push -u origin HEAD`
 - create the PR with `gh pr create`
 - post the handover with `gh pr comment`
+- report incomplete AFK runs with `gh issue comment`
 - update labels with `gh issue edit`
 
 Do not use separate GitHub MCP/tool calls for branch, PR, comment, or label writes during Sandcastle finalization. The sandbox startup configures `gh auth setup-git` so plain `git push` authenticates through the GitHub CLI credential helper.
@@ -160,7 +161,7 @@ The reviewer must classify every finding:
 - `AFK`: no human decision required; route back through tester/coder as a new or modified behavior.
 - `HILT`: human-in-the-loop decision required; do not resolve in the AFK loop.
 
-Fix all `AFK` findings before PR creation. `HILT` findings do not block PR creation, but they require a draft PR, a warning in the PR body, and a separate `HILT findings` PR comment.
+Fix all `AFK` findings before PR creation. Any unresolved `HILT` decision blocks PR creation. Follow the incomplete-run procedure and resume after the decision is recorded on the issue.
 
 ## Retry Bounds
 
@@ -170,29 +171,45 @@ Fix all `AFK` findings before PR creation. `HILT` findings do not block PR creat
 
 If automated verification cannot be made green within these bounds, stop without creating a PR and report failure.
 
+## Incomplete AFK Runs
+
+When a human decision, unavailable dependency or sandbox tool, exhausted retry
+bound, or other blocker prevents completion, stop retrying the blocked work.
+Identify HILT only after checking the issue, project instructions, and existing
+decisions. Complete safe independent AFK work, then:
+
+1. Commit and push partial changes as a clearly labeled intermediate checkpoint.
+   Preserve the worktree, including uncommitted changes if the checkpoint fails.
+2. Post an issue comment identifying all known blockers, their impact, attempts,
+   decisions or actions needed, completed and remaining work, verification status,
+   branch, checkpoint commit, worktree, and any checkpoint failure. Tell the
+   resolver to remove `requires-attention` and add `ready-for-agent` only after
+   resolving the blockers on the issue.
+3. Create `requires-attention` if missing, add it to the issue, and remove
+   `ready-for-agent`. Retain unrelated labels.
+4. Print the blocker, resolution steps, checkpoint and worktree details, and any
+   failed GitHub or checkpoint operations to command output. If the comment
+   failed, print its full intended contents. Stop even if a GitHub write failed.
+5. Emit `<promise>BLOCKED</promise>` as the final outcome, not the success
+   signal. Do not create a PR or claim that the issue is complete.
+
 ## Finalization
 
 After all AFK work is complete:
 
 1. Ask the tester for a final manual QA checklist.
 2. Generate handover information using `/handoff` before creating the PR.
-3. Commit once at the end with a concise issue-based message.
+3. Commit remaining changes with a concise issue-based message; retain any intermediate checkpoint commits.
 4. Use the Sandcastle-created branch named by issue label unless resuming an existing PR branch: `enhancement` issues use `feat/issue-<number>-<short-slug>`, `bug` issues use `bug/issue-<number>-<short-slug>`, and issues with neither label use `issue/issue-<number>-<short-slug>`.
 5. Create a PR whose body includes `Closes #<issue-number>` and the full manual QA checklist.
-6. If there are HILT findings, create the PR as draft and include a clear warning in the PR body.
-7. Post the handover as a separate PR comment.
-8. If HILT findings exist, post a separate `HILT findings` PR comment.
-9. Remove `ready-for-agent` from the issue.
-10. If no HILT findings exist, add `ready-for-qa` to the issue.
-11. If HILT findings exist, add `needs-info` to the issue.
-12. You may create exactly `ready-for-qa` and `needs-info` labels if they are missing. Do not invent other labels.
-13. The launcher removes only the Sandcastle-created worktree after PR creation and final issue labels. If cleanup fails, it reports the failure without failing the implementation.
+6. Post the handover as a separate PR comment.
+7. Remove `ready-for-agent` from the issue and add `ready-for-qa`.
+8. You may create `ready-for-qa` and `requires-attention` if missing. Do not invent other labels.
+9. The launcher removes only the Sandcastle-created worktree after PR creation and final issue labels. If cleanup fails, it reports the failure without failing the implementation.
 
 ## PR Shape
 
-Ready PR when no HILT remains.
-
-Draft PR when HILT remains.
+Create a ready PR only when no HILT remains.
 
 PR body must include:
 
@@ -200,9 +217,7 @@ PR body must include:
 - Automated verification reported by the tester.
 - Manual QA checklist.
 - `Closes #<issue-number>`.
-- Clear HILT warning when applicable.
 
 Separate PR comments:
 
 - Handover comment generated using `/handoff`.
-- `HILT findings` comment when human decisions remain.

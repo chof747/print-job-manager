@@ -108,6 +108,8 @@ SANDCASTLE_ISSUE_NUMBER=37 pnpm run sandcastle:docker
 
 By default, the runner allows up to `5` agent iterations and stops earlier when the orchestrator outputs `<promise>COMPLETE</promise>`. In this repo, `COMPLETE` means the PR flow is done: QA checklist gathered, final review handled, changes committed and pushed, PR created, handover comment posted, and issue labels updated.
 
+The runner also stops on `<promise>BLOCKED</promise>` and exits nonzero; this is not issue completion. Unresolved human decisions block PR creation. The orchestrator checkpoints and pushes partial work, reports blockers on the issue and in command output, and moves the issue from `ready-for-agent` to `requires-attention`. After resolving all blockers on the issue, the resolver removes `requires-attention` and restores `ready-for-agent`.
+
 Override the iteration limit for larger issues:
 
 ```sh
@@ -144,5 +146,7 @@ pnpm run sandcastle:docker
 ```
 
 This resumes the worktree state, not the previous model session memory. The orchestrator will inspect the current files and continue from the next unfinished behavior.
+
+For an issue selected again after resolution, the runner automatically reuses its existing issue-branch worktree or restores a pushed checkpoint branch when that worktree is gone. If local and remote branch tips differ, it stops for manual reconciliation rather than overwriting either.
 
 Do not remove the preserved worktree before resuming. Resume mode uses an existing user-specified worktree, so it is preserved by default. Remove it manually only after it is clean and you are done with it.
