@@ -99,12 +99,19 @@ For any command that starts a server, watcher, browser, or subprocess, include t
 
 Keep evidence short. For passing commands, include only the command and pass summary. For failing commands, include only the failing assertion and shortest useful error excerpt.
 
-When all behaviors are complete, also return a manual QA checklist with:
+When all behaviors are complete, return automated verification and a manual QA
+checklist for the PR body. Select manual checks by comparing the proposed steps
+with the automated test assertions: include uncovered behavior and distinct
+risks, such as real-browser layout, accessibility, live integration, or
+deployment configuration. For each check, state the additional risk it covers;
+when coverage is partial, target only the uncovered part. Repeating an automated
+check is appropriate when its additional confidence matters; explain why.
 
-- setup/preconditions
-- steps to verify
-- expected result
+Include:
+
+- automated test paths, commands, and results
+- manual setup/preconditions, steps, and expected results, or an explicit
+  statement that no additional manual checks were identified
 - known HILT warnings, if any
-- automated verification already run
 
-The QA checklist is for the PR body. Do not write it to a repo file unless explicitly asked.
+Do not write the checklist to a repo file unless explicitly asked.

@@ -174,11 +174,11 @@ If automated verification cannot be made green within these bounds, stop without
 
 After all AFK work is complete:
 
-1. Ask the tester for a final manual QA checklist.
+1. Ask the tester for automated verification and a manual QA checklist selected according to its instructions.
 2. Generate handover information using `/handoff` before creating the PR.
 3. Commit once at the end with a concise issue-based message.
 4. Use the Sandcastle-created branch named by issue label unless resuming an existing PR branch: `enhancement` issues use `feat/issue-<number>-<short-slug>`, `bug` issues use `bug/issue-<number>-<short-slug>`, and issues with neither label use `issue/issue-<number>-<short-slug>`.
-5. Create a PR whose body includes `Closes #<issue-number>` and the full manual QA checklist.
+5. Create a PR whose body includes `Closes #<issue-number>` and the tester's automated verification and manual QA checklist, including when no additional manual checks are identified.
 6. If there are HILT findings, create the PR as draft and include a clear warning in the PR body.
 7. Post the handover as a separate PR comment.
 8. If HILT findings exist, post a separate `HILT findings` PR comment.
@@ -197,8 +197,8 @@ Draft PR when HILT remains.
 PR body must include:
 
 - Summary of implemented behaviors.
-- Automated verification reported by the tester.
-- Manual QA checklist.
+- Automated verification reported by the tester, including test paths, commands, and results.
+- Manual QA checklist with the additional risk each check covers, or an explicit statement that no additional manual checks were identified.
 - `Closes #<issue-number>`.
 - Clear HILT warning when applicable.
 
