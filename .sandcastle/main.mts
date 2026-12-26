@@ -217,10 +217,20 @@ const removeFinalizedWorktree = (issue: GitHubIssue, branch: string) => {
   }
 };
 
+const blockerInstructions = (issue: GitHubIssue) => `## Human decisions and blockers
+
+When a decision, clarification, permission, or unresolved blocker prevents further issue work, first check the issue comments for an existing answer or an outstanding question. If unanswered, post the question to issue #${issue.number} using \`gh issue comment ${issue.number} --repo ${repo} --body <message>\` before stopping. Do not rely on terminal output as the only way to ask.
+
+The comment must state the blocker and relevant evidence, work completed, specific questions and reasonable options or recommendation, and what the human should do to unblock the run. Include no secrets. Avoid posting a duplicate unanswered question; link to the existing comment instead. Preserve the worktree and do not claim completion or create a PR for blocked implementation.
+
+Report the issue comment URL and resume instructions in the final output. If posting fails, report the failure and the complete unposted questions in the final output; never claim the comment was posted. On resume, read issue comments and apply answers before asking again. This rule does not replace the existing draft-PR process for HILT findings discovered during final review.`;
+
 const buildIssuePrompt = (issue: GitHubIssue) => `Work in this repository as the ralph-loop orchestrator.
 
 Implement GitHub issue #${issue.number}: ${issue.title}
 ${issue.url}
+
+${blockerInstructions(issue)}
 
 # Ralph Loop Instructions
 
@@ -260,6 +270,8 @@ const buildResumePrompt = (issue: GitHubIssue) => `Work in this existing preserv
 
 Continue GitHub issue #${issue.number}: ${issue.title}
 ${issue.url}
+
+${blockerInstructions(issue)}
 
 This is a resume after an interrupted AFK run. Do not restart the issue from scratch.
 
