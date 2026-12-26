@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { startTestPostgres } from "./postgres.mts";
 
 type GitHubIssue = {
   number: number;
@@ -349,13 +350,15 @@ const authExportDir = useDockerSandbox
   : undefined;
 const authExportPath = authExportDir ? resolve(authExportDir, "auth.json") : "";
 
-const createSandbox = () => useDockerSandbox
+const createSandbox = (testPostgres?: Awaited<ReturnType<typeof startTestPostgres>>) => useDockerSandbox
   ? docker({
       imageName: "sandcastle:print-job-manager",
       containerUid,
       containerGid,
+      network: testPostgres!.network,
       env: {
         HOME: "/home/agent",
+        PRINT_JOB_MANAGER_TEST_DATABASE_URL: testPostgres!.databaseUrl,
         GH_TOKEN: process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN ?? "",
         GITHUB_TOKEN: process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN ?? "",
         PATH:
@@ -419,11 +422,16 @@ if (process.env.SANDCASTLE_DRY_RUN === "true") {
   process.exit(0);
 }
 
+let testPostgres: Awaited<ReturnType<typeof startTestPostgres>> | undefined;
 try {
   if (authExportDir) {
     mkdirSync(authExportDir, { mode: 0o700 });
     const credentials = execFileSync("opencode", ["auth", "export", "openai"]);
     writeFileSync(authExportPath, credentials, { mode: 0o600 });
+  }
+  if (useDockerSandbox) {
+    console.log("[sandcastle] Starting disposable PostgreSQL for backend checks.");
+    testPostgres = await startTestPostgres();
   }
   await run({
     agent: opencode("openai/gpt-6.1-terra"),
@@ -431,7 +439,7 @@ try {
     ...(existingWorktreePath ? { cwd: existingWorktreePath } : {}),
     idleTimeoutSeconds,
     maxIterations,
-    sandbox: createSandbox(),
+    sandbox: createSandbox(testPostgres),
     ...(useDockerSandbox
       ? {
           hooks: {
@@ -476,6 +484,7 @@ try {
     },
   });
 } finally {
+  testPostgres?.cleanup();
   if (authExportDir) {
     rmSync(authExportDir, { recursive: true, force: true });
   }
