@@ -197,11 +197,11 @@ decisions. Complete safe independent AFK work, then:
 
 After all AFK work is complete:
 
-1. Ask the tester for a final manual QA checklist.
+1. Ask the tester for automated verification and a manual QA checklist selected according to its instructions.
 2. Generate handover information using `/handoff` before creating the PR.
 3. Commit remaining changes with a concise issue-based message; retain any intermediate checkpoint commits.
 4. Use the Sandcastle-created branch named by issue label unless resuming an existing PR branch: `enhancement` issues use `feat/issue-<number>-<short-slug>`, `bug` issues use `bug/issue-<number>-<short-slug>`, and issues with neither label use `issue/issue-<number>-<short-slug>`.
-5. Create a PR whose body includes `Closes #<issue-number>` and the full manual QA checklist.
+5. Create a PR whose body includes `Closes #<issue-number>` and the tester's automated verification and manual QA checklist, including when no additional manual checks are identified.
 6. Post the handover as a separate PR comment.
 7. Remove `ready-for-agent` from the issue and add `ready-for-qa`.
 8. You may create `ready-for-qa` and `requires-attention` if missing. Do not invent other labels.
@@ -214,8 +214,8 @@ Create a ready PR only when no HILT remains.
 PR body must include:
 
 - Summary of implemented behaviors.
-- Automated verification reported by the tester.
-- Manual QA checklist.
+- Automated verification reported by the tester, including test paths, commands, and results.
+- Manual QA checklist with the additional risk each check covers, or an explicit statement that no additional manual checks were identified.
 - `Closes #<issue-number>`.
 
 Separate PR comments:
