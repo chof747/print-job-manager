@@ -6,4 +6,3 @@ export type PreferredPrinterAssignment = {
     mode: 'preferred' | 'required';
     printerId: string;
 };
-

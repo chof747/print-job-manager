@@ -13,11 +13,15 @@ export function useOperatorSetup(apiBaseUrl: string) {
   const printer = useMutation({
     mutationFn: ({ printerId, capabilities }: { printerId: string; capabilities: PrinterCapabilitiesRequest }) =>
       client.default.putPrinterApiV1PrintersPrinterIdPut({ printerId, requestBody: capabilities }),
-    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ["printers", apiBaseUrl] }); },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["printers", apiBaseUrl] });
+      void queryClient.invalidateQueries({ queryKey: ["cockpit", apiBaseUrl, "scheduler-decisions"] });
+    },
   }, queryClient);
   const material = useMutation({
     mutationFn: (requestBody: MaterialInventoryRequest) =>
       client.default.addInventoryMaterialApiV1InventoryMaterialsPost({ requestBody }),
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ["cockpit", apiBaseUrl, "scheduler-decisions"] }); },
   }, queryClient);
   return { printer, material };
 }

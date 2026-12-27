@@ -170,7 +170,7 @@ it("keeps malformed tags and explains how to fix them without saving", async () 
 });
 
 it("associates actionable printer assignment validation with the printer field", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ["printer-mk4"] }));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ["printer-mk4"] }));
   loadRuntimeConfig.mockResolvedValue({ apiBaseUrl });
   fetchBackendHealth.mockResolvedValue({ status: "ok" });
   fetchBackendConfig.mockResolvedValue({ appName: "print-job-manager", apiBasePath: "/api/v1" });
@@ -192,8 +192,8 @@ it("associates actionable printer assignment validation with the printer field",
 
 it("recovers printer choices after a transient printer loading failure", async () => {
   vi.stubGlobal("fetch", vi.fn()
-    .mockResolvedValueOnce({ ok: false })
-    .mockResolvedValue({ ok: true, json: async () => ["printer-mk4"] }));
+    .mockResolvedValueOnce({ ok: false, status: 503, headers: { get: () => "application/json" }, json: async () => ({}) })
+    .mockResolvedValue({ ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ["printer-mk4"] }));
   loadRuntimeConfig.mockResolvedValue({ apiBaseUrl });
   fetchBackendHealth.mockResolvedValue({ status: "ok" });
   fetchBackendConfig.mockResolvedValue({ appName: "print-job-manager", apiBasePath: "/api/v1" });
@@ -208,7 +208,7 @@ it("recovers printer choices after a transient printer loading failure", async (
 });
 
 it("shows a dismissible blocked-outcome overlay when no printer can be assigned", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => [] }));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => [] }));
   loadRuntimeConfig.mockResolvedValue({ apiBaseUrl });
   fetchBackendHealth.mockResolvedValue({ status: "ok" });
   fetchBackendConfig.mockResolvedValue({ appName: "print-job-manager", apiBasePath: "/api/v1" });
@@ -227,7 +227,7 @@ it("shows a dismissible blocked-outcome overlay when no printer can be assigned"
 });
 
 it("shows a dismissible actionable overlay when loading printers fails", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false }));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 503, headers: { get: () => "application/json" }, json: async () => ({}) }));
   loadRuntimeConfig.mockResolvedValue({ apiBaseUrl });
   fetchBackendHealth.mockResolvedValue({ status: "ok" });
   fetchBackendConfig.mockResolvedValue({ appName: "print-job-manager", apiBasePath: "/api/v1" });
@@ -248,7 +248,7 @@ it("shows a dismissible actionable overlay when loading printers fails", async (
 }, 15000);
 
 it("retries failed printer loading without losing the scheduling draft", async () => {
-  const printerRequest = vi.fn().mockResolvedValue({ ok: false });
+  const printerRequest = vi.fn().mockResolvedValue({ ok: false, status: 503, headers: { get: () => "application/json" }, json: async () => ({}) });
   vi.stubGlobal("fetch", printerRequest);
   loadRuntimeConfig.mockResolvedValue({ apiBaseUrl });
   fetchBackendHealth.mockResolvedValue({ status: "ok" });
@@ -262,7 +262,7 @@ it("retries failed printer loading without losing the scheduling draft", async (
   fireEvent.change(screen.getByLabelText(/assignment mode/i), { target: { value: "preferred" } });
   const errorDialog = await screen.findByRole("dialog", { name: /printer.*(?:error|failed|unable)/i }, { timeout: 10000 });
 
-  printerRequest.mockResolvedValue({ ok: true, json: async () => ["printer-mk4"] });
+  printerRequest.mockResolvedValue({ ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ["printer-mk4"] });
   fireEvent.click(within(errorDialog).getByRole("button", { name: /retry|try again/i }));
   expect(await screen.findByRole("option", { name: "printer-mk4" })).toBeInTheDocument();
   expect(screen.getByLabelText(/^priority$/i)).toHaveValue(10);
@@ -270,7 +270,7 @@ it("retries failed printer loading without losing the scheduling draft", async (
 }, 15000);
 
 it("focuses the printer error overlay when opening an existing assignment after printer loading fails", async () => {
-  const printerRequest = vi.fn().mockResolvedValue({ ok: false });
+  const printerRequest = vi.fn().mockResolvedValue({ ok: false, status: 503, headers: { get: () => "application/json" }, json: async () => ({}) });
   vi.stubGlobal("fetch", printerRequest);
   loadRuntimeConfig.mockResolvedValue({ apiBaseUrl });
   fetchBackendHealth.mockResolvedValue({ status: "ok" });
@@ -282,7 +282,7 @@ it("focuses the printer error overlay when opening an existing assignment after 
   render(<App />);
   await screen.findByText("calibration-cube.gcode");
   await waitFor(() => expect(printerRequest).toHaveBeenCalledTimes(4), { timeout: 10000 });
-  expect(printerRequest).toHaveBeenCalledWith(`${apiBaseUrl}/printers`);
+  expect(printerRequest).toHaveBeenCalledWith(`${apiBaseUrl}/printers`, expect.objectContaining({ method: "GET" }));
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
   const editButton = screen.getByRole("button", { name: /edit scheduling/i });
   editButton.focus();
@@ -510,7 +510,7 @@ it("preserves a comma-containing tag when adding another tag", async () => {
 });
 
 it("edits a queued job preferred printer assignment with its current version", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ["printer-mk4"] }));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ["printer-mk4"] }));
   loadRuntimeConfig.mockResolvedValue({ apiBaseUrl });
   fetchBackendHealth.mockResolvedValue({ status: "ok" });
   fetchBackendConfig.mockResolvedValue({ appName: "print-job-manager", apiBasePath: "/api/v1" });
@@ -539,7 +539,7 @@ it("edits a queued job preferred printer assignment with its current version", a
 });
 
 it("edits a queued job required printer assignment with its current version", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ["printer-mk4"] }));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ["printer-mk4"] }));
   loadRuntimeConfig.mockResolvedValue({ apiBaseUrl });
   fetchBackendHealth.mockResolvedValue({ status: "ok" });
   fetchBackendConfig.mockResolvedValue({ appName: "print-job-manager", apiBasePath: "/api/v1" });

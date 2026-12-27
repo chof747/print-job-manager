@@ -11,4 +11,3 @@ export type UpdateSchedulingRequest = {
     tags?: Array<string>;
     printerAssignment?: (PreferredPrinterAssignment | null);
 };
-

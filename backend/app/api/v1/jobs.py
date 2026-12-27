@@ -983,6 +983,44 @@ class PrinterCapabilitiesRequest(BaseModel):
     build_volume: BuildVolumeRequest | None = Field(default=None, alias="buildVolume")
 
 
+class LoadedMaterialRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    material_type: str = Field(alias="materialType", min_length=1)
+    color: str = Field(min_length=1)
+
+
+class PrinterStateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    availability: Literal["available", "unavailable", "unknown"] = "unknown"
+    loaded_material: LoadedMaterialRequest | None = Field(default=None, alias="loadedMaterial")
+
+
+class PrinterStateResponse(BaseModel):
+    availability: Literal["available", "unavailable", "unknown"]
+    loaded_material: LoadedMaterialRequest | None = Field(alias="loadedMaterial")
+    source: str
+
+
+class SchedulerReason(BaseModel):
+    code: str
+
+
+class SchedulerJobDecision(BaseModel):
+    job_id: str = Field(alias="jobId")
+    status: str
+    reasons: list[SchedulerReason]
+    rank: int | None = None
+
+
+class SchedulerDecisionResponse(BaseModel):
+    printer_id: str = Field(alias="printerId")
+    selected_job_id: str | None = Field(alias="selectedJobId")
+    jobs: list[SchedulerJobDecision]
+    reasons: list[SchedulerReason]
+
+
 class MaterialInventoryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -1009,6 +1047,21 @@ def put_printer(printer_id: str, request: PrinterCapabilitiesRequest) -> dict[st
         request.build_volume.model_dump() if request.build_volume else None,
     )
     return {"id": printer_id, **request.model_dump(by_alias=True)}
+
+
+@router.get("/printers/{printer_id}/state", response_model=None, responses={200: {"model": PrinterStateResponse}})
+def get_printer_state(printer_id: str) -> dict[str, object]:
+    state = printer_catalog.get_manual_state(printer_id)
+    if state is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+    return state
+
+
+@router.patch("/printers/{printer_id}/state", response_model=None, responses={200: {"model": PrinterStateResponse}})
+def patch_printer_state(printer_id: str, request: PrinterStateRequest) -> dict[str, object]:
+    if not printer_catalog.update_manual_state(printer_id, request.model_dump(by_alias=True, exclude_unset=True)):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+    return get_printer_state(printer_id)
 
 
 @router.post("/inventory/materials", status_code=status.HTTP_201_CREATED)
@@ -1067,6 +1120,19 @@ def job_eligibility(job_id: str, request: EligibilityRequest) -> dict[str, objec
     printer_id = request.printer.id
     printer = get_printer_capabilities(printer_id)
     return evaluate_eligibility(job, printer_id, printer, get_inventory_availability())
+
+
+@router.get("/printers/{printer_id}/scheduler-decision", response_model=None, responses={200: {"model": SchedulerDecisionResponse}})
+def scheduler_decision(printer_id: str) -> dict[str, object]:
+    from ...scheduler import select_next_job
+
+    printer = get_printer_capabilities(printer_id)
+    if printer is not None and "availability" not in printer:
+        printer = {**printer, **get_printer_state(printer_id)}
+    return select_next_job(
+        [job for job in get_import_service().active_queue()["jobs"] if isinstance(job, dict)],
+        printer_id, printer, get_inventory_availability(),
+    )
 
 
 @router.patch(

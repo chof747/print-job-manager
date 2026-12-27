@@ -5,6 +5,44 @@ from . import database, models
 
 
 class SqlAlchemyPrinterCatalog:
+    def get_manual_state(self, printer_id: str) -> dict | None:
+        with database.SessionFactory() as session:
+            printer = session.get(models.PrinterCapabilityRecord, printer_id)
+            if printer is None:
+                return None
+            material = None
+            if printer.loaded_material_type is not None:
+                material = {"materialType": printer.loaded_material_type, "color": printer.loaded_material_color}
+            return {"availability": printer.manual_availability, "source": "manual", "loadedMaterial": material}
+
+    def update_manual_state(self, printer_id: str, values: dict) -> bool:
+        with database.SessionFactory.begin() as session:
+            printer = session.get(models.PrinterCapabilityRecord, printer_id)
+            if printer is None:
+                return False
+            if "availability" in values:
+                printer.manual_availability = values["availability"]
+            if "loadedMaterial" in values:
+                material = values["loadedMaterial"]
+                printer.loaded_material_type = material["materialType"] if material else None
+                printer.loaded_material_color = material["color"] if material else None
+            return True
+
+    def get_manual_availability(self, printer_id: str) -> str | None:
+        with database.SessionFactory() as session:
+            printer = session.get(models.PrinterCapabilityRecord, printer_id)
+            return printer.manual_availability if printer else None
+
+    def set_manual_availability(self, printer_id: str, availability: str) -> bool:
+        with database.SessionFactory.begin() as session:
+            result = session.execute(
+                update(models.PrinterCapabilityRecord)
+                .where(models.PrinterCapabilityRecord.id == printer_id)
+                .values(manual_availability=availability)
+                .returning(models.PrinterCapabilityRecord.id)
+            )
+            return result.scalar_one_or_none() is not None
+
     def list_printer_ids(self) -> list[str]:
         with database.SessionFactory() as session:
             return list(session.scalars(select(models.PrinterCapabilityRecord.id).order_by(models.PrinterCapabilityRecord.id)))

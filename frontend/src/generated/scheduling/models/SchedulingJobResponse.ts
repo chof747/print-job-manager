@@ -11,4 +11,3 @@ export type SchedulingJobResponse = {
     executionData: ExecutionDataResponse;
     schedulingData: SchedulingDataResponse;
 };
-

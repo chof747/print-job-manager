@@ -8,4 +8,3 @@ export type CockpitResponse = {
     failures: Array<SchedulingJobResponse>;
     recentHistory: Array<SchedulingJobResponse>;
 };
-

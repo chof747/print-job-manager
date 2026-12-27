@@ -14,7 +14,7 @@ afterEach(() => {
 });
 
 
-it("limits the operations shell to API-backed import and queue surfaces", async () => {
+it("shows API-backed scheduler decisions alongside import and queue surfaces", async () => {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
 
@@ -33,6 +33,15 @@ it("limits the operations shell to API-backed import and queue surfaces", async 
     if (url === `${apiBaseUrl}/queue`) {
       return { ok: true, json: async () => ({ jobs: [] }) };
     }
+    if (url === `${apiBaseUrl}/printers`) {
+      return { ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ["p1"] };
+    }
+    if (url === `${apiBaseUrl}/printers/p1/scheduler-decision`) {
+      return { ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ({
+        printerId: "p1", selectedJobId: "job-1",
+        jobs: [{ jobId: "job-1", status: "selected", reasons: [{ code: "highest_rank" }] }],
+      }) };
+    }
 
     throw new Error(`Unexpected API request: ${url}`);
   });
@@ -42,6 +51,7 @@ it("limits the operations shell to API-backed import and queue surfaces", async 
 
   expect(await screen.findByRole("region", { name: /guided import/i })).toBeVisible();
   expect(screen.getByRole("region", { name: /active queue/i })).toBeVisible();
-  expect(screen.queryByRole("heading", { name: /printer|scheduler|material stock|job details/i })).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: /next scheduler decisions/i })).toBeVisible();
+  expect(await screen.findByText("p1: job-1")).toBeVisible();
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`${apiBaseUrl}/queue`));
 });

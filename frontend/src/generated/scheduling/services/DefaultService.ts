@@ -7,6 +7,9 @@ import type { EligibilityRequest } from '../models/EligibilityRequest';
 import type { EligibilityResponse } from '../models/EligibilityResponse';
 import type { MaterialInventoryRequest } from '../models/MaterialInventoryRequest';
 import type { PrinterCapabilitiesRequest } from '../models/PrinterCapabilitiesRequest';
+import type { PrinterStateRequest } from '../models/PrinterStateRequest';
+import type { PrinterStateResponse } from '../models/PrinterStateResponse';
+import type { SchedulerDecisionResponse } from '../models/SchedulerDecisionResponse';
 import type { SchedulingJobResponse } from '../models/SchedulingJobResponse';
 import type { UpdateSchedulingRequest } from '../models/UpdateSchedulingRequest';
 import type { CancelablePromise } from '../core/CancelablePromise';
@@ -146,6 +149,17 @@ export class DefaultService {
         });
     }
     /**
+     * List Printers
+     * @returns string Successful Response
+     * @throws ApiError
+     */
+    public listPrintersApiV1PrintersGet(): CancelablePromise<Array<string>> {
+        return this.httpRequest.request({
+            method: 'GET',
+            url: '/printers',
+        });
+    }
+    /**
      * Put Printer
      * @returns any Successful Response
      * @throws ApiError
@@ -165,6 +179,73 @@ export class DefaultService {
             },
             body: requestBody,
             mediaType: 'application/json',
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Get Printer State
+     * @returns PrinterStateResponse Successful Response
+     * @throws ApiError
+     */
+    public getPrinterStateApiV1PrintersPrinterIdStateGet({
+        printerId,
+    }: {
+        printerId: string,
+    }): CancelablePromise<PrinterStateResponse> {
+        return this.httpRequest.request({
+            method: 'GET',
+            url: '/printers/{printer_id}/state',
+            path: {
+                'printer_id': printerId,
+            },
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Patch Printer State
+     * @returns PrinterStateResponse Successful Response
+     * @throws ApiError
+     */
+    public patchPrinterStateApiV1PrintersPrinterIdStatePatch({
+        printerId,
+        requestBody,
+    }: {
+        printerId: string,
+        requestBody: PrinterStateRequest,
+    }): CancelablePromise<PrinterStateResponse> {
+        return this.httpRequest.request({
+            method: 'PATCH',
+            url: '/printers/{printer_id}/state',
+            path: {
+                'printer_id': printerId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Scheduler Decision
+     * @returns SchedulerDecisionResponse Successful Response
+     * @throws ApiError
+     */
+    public schedulerDecisionApiV1PrintersPrinterIdSchedulerDecisionGet({
+        printerId,
+    }: {
+        printerId: string,
+    }): CancelablePromise<SchedulerDecisionResponse> {
+        return this.httpRequest.request({
+            method: 'GET',
+            url: '/printers/{printer_id}/scheduler-decision',
+            path: {
+                'printer_id': printerId,
+            },
             errors: {
                 422: `Validation Error`,
             },

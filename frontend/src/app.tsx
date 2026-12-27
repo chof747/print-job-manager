@@ -13,6 +13,8 @@ import { QueueFilters } from "./queue-filters";
 import { OperatorSetup, SetupDialog } from "./operator-setup";
 import { useJobEligibility } from "./use-job-eligibility";
 import type { EligibilityResponse } from "./generated/scheduling/models/EligibilityResponse";
+import { CockpitPrinterState } from "./cockpit-printer-state";
+import { useCockpitPrinters, useSchedulerDecisions } from "./use-cockpit-printers";
 
 const importInputClass = "rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400";
 
@@ -138,15 +140,8 @@ function AppContent() {
   const [eligibilityError, setEligibilityError] = useState<string | null>(null);
   const eligibilityRequest = useRef(0);
   const eligibilityMutation = useJobEligibility();
-  const printers = useQuery({
-    queryKey: ["printers", apiBaseUrl],
-    enabled: !!apiBaseUrl,
-    queryFn: async (): Promise<string[]> => {
-      const response = await fetch(`${apiBaseUrl}/printers`);
-      if (!response.ok) throw new Error("Unable to load printers");
-      return response.json();
-    },
-  });
+  const printers = useCockpitPrinters(apiBaseUrl);
+  const decisions = useSchedulerDecisions(apiBaseUrl, printers.data);
   const [detailSelection, setDetailSelection] = useState<{ jobId: string; section: string } | null>(null);
   const detailRequest = useRef(0);
   const [materialFilter, setMaterialFilter] = useState("");
@@ -483,6 +478,24 @@ function AppContent() {
       </header>
       <div className="mx-auto grid max-w-7xl grid-cols-1 gap-5 p-4 md:p-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         {cockpitError && <p role="alert">Unable to load cockpit</p>}
+        <Card aria-labelledby="scheduler-decisions-heading" className="lg:col-span-2">
+          <h2 id="scheduler-decisions-heading">Next scheduler decisions</h2>
+          <p className="mt-1 text-sm text-slate-500">Recommendations use current eligibility and printer availability.</p>
+          {decisions.isLoading && <p role="status">Loading scheduler decisions…</p>}
+          {decisions.isError && <p role="alert">Unable to load scheduler decisions.</p>}
+          {!!decisions.data?.failed.length && <p role="alert">Unable to load scheduler decisions for: {decisions.data.failed.join(", ")}.</p>}
+          {decisions.data && decisions.data.successful.length === 0 && decisions.data.failed.length === 0 && <p>No printers configured.</p>}
+          {decisions.data?.successful.map((decision) => (
+            <div key={decision.printerId} className="mt-3 rounded-xl border border-slate-200 px-4 py-3">
+              <p className="font-bold">{decision.printerId}: {decision.selectedJobId ?? "No eligible job"}</p>
+              {apiBaseUrl && <CockpitPrinterState apiBaseUrl={apiBaseUrl} printerId={decision.printerId} onSaved={() => { void decisions.refetch(); }} />}
+              <details className="mt-2 text-sm">
+                <summary>Why?</summary>
+                <ul>{decision.jobs.map((job) => <li key={job.jobId}>{job.jobId}: {job.status.replaceAll("_", " ")} — {job.reasons.map((reason) => reason.code.replaceAll("_", " ")).join(", ")}</li>)}</ul>
+              </details>
+            </div>
+          ))}
+        </Card>
         <Card aria-labelledby="active-queue-heading" className="lg:col-span-2">
           <h2 id="active-queue-heading">Active queue</h2>
           <QueueFilters applied={materialFilter} onApply={setMaterialFilter} />
