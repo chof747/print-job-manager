@@ -213,10 +213,8 @@ it("shows a successfully edited priority in the queue outside the editor", async
   await waitFor(() => expect(api.updateJobScheduling).toHaveBeenCalledWith(
     "http://localhost:8000/api/v1", "job-1", { priority: 10, expectedVersion: 0 },
   ));
-  fireEvent.click(screen.getByRole("button", { name: /edit scheduling/i }));
-
   const queue = screen.getByRole("region", { name: /active queue/i });
-  expect(queue).toHaveTextContent(/priority\s*:?\s*10/i);
+  await waitFor(() => expect(queue).toHaveTextContent(/priority\s*:?\s*10/i));
 });
 
 it("keeps a successful scheduling edit when an older queue refresh completes later", async () => {
@@ -249,9 +247,9 @@ it("keeps a successful scheduling edit when an older queue refresh completes lat
   await waitFor(() => expect(api.updateJobScheduling).toHaveBeenCalled());
   await act(async () => { finishRefresh({ jobs: [job, otherJob] }); await pendingRefresh; });
 
-  // Switch jobs and reopen the first to read the queue projection rather than the draft.
-  fireEvent.click(screen.getByRole("button", { name: /edit scheduling/i }));
-  fireEvent.click(screen.getByRole("button", { name: /edit scheduling/i }));
+  // Reopen the first job to read the queue projection rather than the draft.
+  await waitFor(() => expect(screen.getAllByRole("button", { name: /edit scheduling/i })).toHaveLength(2));
+  fireEvent.click(screen.getAllByRole("button", { name: /edit scheduling/i })[0]);
   expect(screen.getByLabelText(/^priority$/i)).toHaveValue(10);
 });
 
@@ -281,7 +279,8 @@ it("keeps the second job's draft attached to that job when the first save finish
   fireEvent.click(screen.getAllByRole("button", { name: /edit scheduling/i })[0]);
   fireEvent.change(screen.getByLabelText(/^priority$/i), { target: { value: "10" } });
   fireEvent.click(screen.getByRole("button", { name: /save scheduling/i }));
-  fireEvent.click(screen.getByRole("button", { name: /edit scheduling/i }));
+  fireEvent.click(screen.getByRole("button", { name: /^close$/i }));
+  fireEvent.click(screen.getAllByRole("button", { name: /edit scheduling/i })[1]);
   fireEvent.change(screen.getByLabelText(/^priority$/i), { target: { value: "20" } });
   await act(async () => {
     finishSave({ ...jobA, version: 1, schedulingData: { priority: 10 } });
@@ -320,8 +319,8 @@ it("does not silently revert a save when the same job is reopened before it comp
   fireEvent.click(screen.getAllByRole("button", { name: /edit scheduling/i })[0]);
   fireEvent.change(screen.getByLabelText(/^priority$/i), { target: { value: "10" } });
   fireEvent.click(screen.getByRole("button", { name: /save scheduling/i }));
-  fireEvent.click(screen.getByRole("button", { name: /edit scheduling/i }));
-  fireEvent.click(screen.getByRole("button", { name: /edit scheduling/i }));
+  fireEvent.click(screen.getByRole("button", { name: /^close$/i }));
+  fireEvent.click(screen.getAllByRole("button", { name: /edit scheduling/i })[0]);
   await act(async () => {
     finishSave({ ...jobA, version: 1, schedulingData: { priority: 10 } });
     await pendingSave;

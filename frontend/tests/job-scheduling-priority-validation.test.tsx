@@ -47,3 +47,29 @@ it("does not silently save a blank priority as zero", async () => {
   expect(updateJobScheduling).not.toHaveBeenCalled();
   expect(await screen.findByRole("alert")).toHaveTextContent(/priority/i);
 });
+
+it("associates an actionable validation error with a blank priority field", async () => {
+  const job = {
+    id: "job-1", state: "ready", version: 0,
+    executionData: { artifactRef: "sha256:job", artifactFilename: "job.gcode" },
+    schedulingData: { priority: 10 },
+  };
+  loadRuntimeConfig.mockResolvedValue({ apiBaseUrl: "http://localhost:8000/api/v1" });
+  fetchBackendHealth.mockResolvedValue({ status: "ok" });
+  fetchBackendConfig.mockResolvedValue({ appName: "print-job-manager" });
+  fetchQueue.mockResolvedValue({ jobs: [job] });
+  fetchCockpit.mockResolvedValue({ activeJobs: [job], failures: [], recentHistory: [] });
+
+  render(<App />);
+  await screen.findByText("job.gcode");
+  fireEvent.click(screen.getByRole("button", { name: /edit scheduling/i }));
+  const priority = screen.getByLabelText(/^priority$/i);
+  fireEvent.change(priority, { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: /save scheduling/i }));
+
+  expect(priority).toHaveAttribute("aria-invalid", "true");
+  expect(priority).toHaveAccessibleDescription(/priority.*required/i);
+  expect(priority).toHaveValue(null);
+  expect(screen.getByRole("dialog", { name: /scheduling/i })).toBeInTheDocument();
+  expect(updateJobScheduling).not.toHaveBeenCalled();
+});
