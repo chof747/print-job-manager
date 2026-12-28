@@ -23,14 +23,16 @@ it("shows unknown and unavailable printer state when the queue is empty", async 
     if (match) {
       const [, printerId, resource] = match;
       if (resource === "state") return { ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ({ availability: printerId === "busy" ? "unavailable" : "unknown", loadedMaterial: null, source: "manual" }) };
-      return { ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ({ printerId, selectedJobId: null, jobs: [] }) };
+      const code = printerId === "busy" ? "printer_unavailable" : "printer_availability_unknown";
+      return { ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ({ printerId, selectedJobId: null, jobs: [], reasons: [{ code }] }) };
     }
     throw new Error(`Unexpected API request: ${url}`);
   }));
   render(<App />);
 
-  const busy = await screen.findByText("busy: No eligible job");
-  const newPrinter = screen.getByText("new: No eligible job");
+  const busy = await screen.findByText("busy: printer unavailable");
+  const newPrinter = screen.getByText("new: printer availability unknown");
+  expect(screen.queryByText("Why?")).not.toBeInTheDocument();
   expect(await within(busy.parentElement as HTMLElement).findByText(/availability: unavailable/i)).toBeVisible();
   expect(await within(newPrinter.parentElement as HTMLElement).findByText(/availability: unknown/i)).toBeVisible();
 });

@@ -16,7 +16,9 @@ it("updates the printer recommendation after adding material makes a job eligibl
     if (url === "/runtime-config.json") return json({ apiBaseUrl: base });
     if (url === `${base}/health`) return json({ status: "ok" });
     if (url === `${base}/config`) return json({ appName: "print-job-manager" });
-    if (url === `${base}/queue`) return json({ jobs: [] });
+    if (url === `${base}/queue`) return json({ jobs: [
+      { id: "job-1", state: "ready", version: 1, executionData: { artifactFilename: "bracket.gcode" }, schedulingData: { priority: 0 } },
+    ] });
     if (url.startsWith(`${base}/cockpit`)) return json({ activeJobs: [], failures: [], recentHistory: [] });
     if (url === `${base}/printers`) return json(["p1"]);
     if (url === `${base}/printers/p1/state`) return json({ availability: "available", loadedMaterial: null, source: "manual" });
@@ -41,5 +43,7 @@ it("updates the printer recommendation after adding material makes a job eligibl
   fireEvent.click(within(dialog).getByRole("button", { name: /save material/i }));
   expect(await within(dialog).findByText(/material saved/i)).toBeVisible();
 
-  expect(await screen.findByText("p1: job-1")).toBeVisible();
+  expect(await screen.findByText("p1: bracket.gcode")).toBeVisible();
+  fireEvent.click(screen.getByText("Why?"));
+  expect(screen.getByText("bracket.gcode: selected — highest rank")).toBeVisible();
 });
