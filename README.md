@@ -78,6 +78,20 @@ Docker runs mount the host's `~/.agents/skills` directory read-only so OpenCode 
 
 The sandbox resolves project-declared backend dependencies through `uv` before the agent starts, so agents can verify backend code without bootstrapping tooling themselves. Set `SANDCASTLE_INSTALL_PROJECT_DEPS=false` to skip this setup.
 
+Each Docker run also starts its own disposable `postgres:17-alpine` container on a
+dedicated Docker network for `pnpm run check:backend`. It publishes no host port
+and does not use the application database. The container and its anonymous data
+volume are removed when the run finishes or fails; the image remains cached.
+Docker may need to pull the image on the first run. Separate runs have separate
+databases. Dry runs and non-Docker runs do not start PostgreSQL.
+
+If the launcher is forcibly terminated, cleanup may not run. Inspect resources
+labelled `sandcastle.test-postgres=true` with `docker ps -a --filter
+label=sandcastle.test-postgres=true` and `docker network ls --filter
+label=sandcastle.test-postgres=true`. After confirming they belong to an inactive
+run, remove the named container with `docker rm -f -v <container>` and then its
+network with `docker network rm <network>`. Do not remove active runs' resources.
+
 The sandbox also installs Node dependencies with pnpm before the agent starts, so frontend tools like Vitest are available on `PATH`. Set `SANDCASTLE_INSTALL_NODE_DEPS=false` to skip this setup.
 
 This repository is pnpm-managed: `pnpm-lock.yaml` is the sole Node lockfile, `package.json` pins the pnpm release, and `pnpm-workspace.yaml` declares permitted dependency build scripts. Agents normally run root check commands rather than invoking a package manager directly. They may add an issue-required, named project dependency with `pnpm` when they commit the manifest and lockfile together and document why. Python dependency additions use `uv add` or `uv lock`, with `backend/pyproject.toml` and `backend/uv.lock` committed together.
