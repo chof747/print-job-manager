@@ -7,7 +7,7 @@ import type { Job } from "./job-import-api-client";
 import { fetchJob } from "./job-import-api-client";
 import { loadRuntimeConfig } from "./runtime-config";
 import { BootstrapStateCacheContext, RuntimeConfigContext } from "./runtime-config-gate";
-import { Badge, Button, Card, FormField, ReasonList, StatusPill, Stepper } from "./ui";
+import { Badge, Button, Card, FormField, inputStyle, ReasonList, StatusPill, Stepper } from "./ui";
 import { useJobImport } from "./use-job-import";
 import { QueueFilters } from "./queue-filters";
 import { OperatorSetup, SetupDialog } from "./operator-setup";
@@ -538,7 +538,7 @@ function AppContent() {
                       <FormField label="Priority">
                         <input
                           type="number"
-                          className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                          className={inputStyle}
                           aria-invalid={!!priorityError}
                           aria-describedby={priorityError ? "scheduling-priority-error" : undefined}
                           {...register("priority")}
@@ -548,19 +548,19 @@ function AppContent() {
                       <FormField label="Due date">
                         <input
                           type="date"
-                          className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                          className={inputStyle}
                           {...register("dueDate")}
                         />
                       </FormField>
                       <FormField label="Notes">
                         <textarea
-                          className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                          className={inputStyle}
                           {...register("notes")}
                         />
                       </FormField>
                       <FormField label="Tags">
                         <input
-                          className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                          className={inputStyle}
                           aria-invalid={!!tagsError}
                           aria-describedby={tagsError ? "scheduling-tags-error" : undefined}
                           {...register("tags")}
@@ -568,7 +568,7 @@ function AppContent() {
                         {tagsError && <span id="scheduling-tags-error" role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{tagsError}</span>}
                       </FormField>
                       <FormField label="Assignment mode">
-                        <select className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400" {...register("assignmentMode")}>
+                        <select className={inputStyle} {...register("assignmentMode")}>
                           <option value="">None</option>
                           <option value="preferred">Preferred</option>
                           <option value="required">Required</option>
@@ -576,7 +576,12 @@ function AppContent() {
                       </FormField>
                       {assignmentMode !== "" && (
                         <FormField label="Printer ID">
-                          <select aria-invalid={!!schedulingError} aria-describedby={schedulingError ? "scheduling-printer-error" : undefined} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400" {...register("printerId")}>
+                          <select
+                            className={inputStyle}
+                            aria-invalid={!!schedulingError}
+                            aria-describedby={schedulingError ? "scheduling-printer-error" : undefined}
+                            {...register("printerId")}
+                          >
                             <option value="">Select a printer</option>
                             {(printers.data ?? []).map((id) => <option key={id} value={id}>{id}</option>)}
                           </select>
