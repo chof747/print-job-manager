@@ -1,5 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
 
+export const inputStyle = "rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400";
+
 
 function joinClasses(...classes: Array<string | undefined>) {
   return classes.filter(Boolean).join(" ");
