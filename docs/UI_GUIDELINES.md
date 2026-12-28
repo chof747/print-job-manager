@@ -60,11 +60,23 @@ rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm
 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400
 ```
 
+Import `inputStyle` from `frontend/src/ui.tsx` rather than duplicating these
+classes. Compose it with layout classes where needed:
+
+```tsx
+import { FormField, inputStyle } from "./ui";
+
+<FormField label="Due date">
+  <input type="date" className={`${inputStyle} w-full`} />
+</FormField>
+```
+
 This provides rounded corners, a visible slate border, white background, padded
 dark text, a subtle shadow, and a cyan keyboard-focus ring. Add `w-full` where a
 control should fill its container, as in the filters. Use the same baseline for
-selects and textareas; choose appropriate native control types and input-specific
-attributes rather than changing their meaning to match the appearance.
+native selects and textareas; retain appropriate native control types and
+input-specific attributes rather than changing their meaning to match the
+appearance. Preserve a visible keyboard-focus indicator when composing styles.
 
 Use `FormField` from `frontend/src/ui.tsx` for labelled fields. It wraps the
 control in a label styled with `grid gap-2 text-sm font-bold text-slate-700`,
@@ -76,7 +88,5 @@ still fit the same visual language, have a visible keyboard focus indication,
 and have an associated label. Reuse existing shared components or styles where
 available instead of introducing unrelated variants.
 
-The priority editor is the source of the baseline classes, not a claim that all
-of its current fields comply: its assignment-mode select and conditional printer
-ID input currently lack those classes. Likewise, existing save flows may still
-need to be updated to follow the closing rule above.
+The priority editor is the source of the baseline classes. Existing save flows
+may still need to be updated to follow the closing rule above.
