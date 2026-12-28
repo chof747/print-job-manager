@@ -152,6 +152,12 @@ If the coder says a test is wrong, ambiguous, or impossible without changing the
 
 Route the objection to the tester. Only the tester may change tests.
 
+## Blocked Work
+
+When progress requires a human answer, follow the human decisions and blockers
+protocol in the launch prompt. The orchestrator owns the issue comment, including
+questions raised by sub-agents; a sub-agent's terminal response is not a handoff.
+
 ## Review Loop
 
 After the tester says all behaviors are green, run an independent review using `/code-review` against the fixed point for the issue branch.

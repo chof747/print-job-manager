@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { startTestPostgres } from "./postgres.mts";
 
 type GitHubIssue = {
   number: number;
@@ -240,6 +241,14 @@ const removeFinalizedWorktree = (issue: GitHubIssue, branch: string) => {
   }
 };
 
+const blockerInstructions = (issue: GitHubIssue) => `## Human decisions and blockers
+
+When a decision, clarification, permission, or unresolved blocker prevents further issue work, first check the issue comments for an existing answer or an outstanding question. If unanswered, post the question to issue #${issue.number} using \`gh issue comment ${issue.number} --repo ${repo} --body <message>\` before stopping. Do not rely on terminal output as the only way to ask.
+
+The comment must state the blocker and relevant evidence, work completed, specific questions and reasonable options or recommendation, and what the human should do to unblock the run. Include no secrets. Avoid posting a duplicate unanswered question; link to the existing comment instead. Preserve the worktree and do not claim completion or create a PR for blocked implementation.
+
+Report the issue comment URL and resume instructions in the final output. If posting fails, report the failure and the complete unposted questions in the final output; never claim the comment was posted. On resume, read issue comments and apply answers before asking again.`;
+
 const blockedRunContract = `Current blocked-run contract (takes precedence over older worktree instructions):
 Any unresolved HILT decision blocks PR creation. Do not retry blocked work; finish safe independent work. Checkpoint partial changes in an intermediate commit and push the issue branch, preserving the worktree if this fails. Comment on the issue with all blockers, attempts, decisions or actions needed, verification, branch, checkpoint, worktree, and failures. Tell the resolver to remove requires-attention and add ${readyLabel} after resolving all blockers on the issue. Create requires-attention if missing, add it and remove ${readyLabel}. Print the blocker, resolution, checkpoint and any failed writes; if the comment fails print its full intended contents. Stop even if a write fails. Emit <promise>BLOCKED</promise>, never the success signal, for HILT, environment blockers, or exhausted retries.`;
 
@@ -247,6 +256,8 @@ const buildIssuePrompt = (issue: GitHubIssue) => `Work in this repository as the
 
 Implement GitHub issue #${issue.number}: ${issue.title}
 ${issue.url}
+
+${blockerInstructions(issue)}
 
 # Ralph Loop Instructions
 
@@ -288,6 +299,8 @@ const buildResumePrompt = (issue: GitHubIssue) => `Work in this existing preserv
 
 Continue GitHub issue #${issue.number}: ${issue.title}
 ${issue.url}
+
+${blockerInstructions(issue)}
 
 This is a resume after an interrupted AFK run. Do not restart the issue from scratch.
 
@@ -367,13 +380,15 @@ const authExportDir = useDockerSandbox
   : undefined;
 const authExportPath = authExportDir ? resolve(authExportDir, "auth.json") : "";
 
-const createSandbox = () => useDockerSandbox
+const createSandbox = (testPostgres?: Awaited<ReturnType<typeof startTestPostgres>>) => useDockerSandbox
   ? docker({
       imageName: "sandcastle:print-job-manager",
       containerUid,
       containerGid,
+      network: testPostgres!.network,
       env: {
         HOME: "/home/agent",
+        PRINT_JOB_MANAGER_TEST_DATABASE_URL: testPostgres!.databaseUrl,
         GH_TOKEN: process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN ?? "",
         GITHUB_TOKEN: process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN ?? "",
         PATH:
@@ -438,6 +453,7 @@ if (process.env.SANDCASTLE_DRY_RUN === "true") {
   process.exit(0);
 }
 
+let testPostgres: Awaited<ReturnType<typeof startTestPostgres>> | undefined;
 let finalized = false;
 const reportLauncherBlocker = (reason: string) => {
   if (!selectedIssue) return;
@@ -458,6 +474,10 @@ try {
     const credentials = execFileSync("opencode", ["auth", "export", "openai"]);
     writeFileSync(authExportPath, credentials, { mode: 0o600 });
   }
+  if (useDockerSandbox) {
+    console.log("[sandcastle] Starting disposable PostgreSQL for backend checks.");
+    testPostgres = await startTestPostgres();
+  }
   const result = await run({
     agent: opencode("openai/gpt-6.1-terra"),
     branchStrategy,
@@ -465,7 +485,7 @@ try {
     idleTimeoutSeconds,
     maxIterations,
     completionSignal: ["<promise>COMPLETE</promise>", "<promise>BLOCKED</promise>"],
-    sandbox: createSandbox(),
+    sandbox: createSandbox(testPostgres),
     ...(useDockerSandbox
       ? {
           hooks: {
@@ -518,6 +538,7 @@ try {
   reportLauncherBlocker(`The launcher or sandbox failed: ${String(error)}`);
   process.exitCode = 1;
 } finally {
+  testPostgres?.cleanup();
   if (authExportDir) {
     rmSync(authExportDir, { recursive: true, force: true });
   }
