@@ -80,7 +80,10 @@ Do not leave a dev server, watcher, or subprocess running after a test. Do not r
 
 Do not bootstrap `pip`, Python `venv` support, Node, npm, system packages, or OS package managers. Do not download installer scripts such as `get-pip.py`.
 
-If the sandbox lacks required verification tooling, report an environment blocker instead of changing user-local tooling or project files to compensate.
+If the sandbox lacks required verification tooling, follow the production-image
+verification exception in `.sandcastle/ralph-orchestrator.md` for unavailable
+Docker; otherwise report an environment blocker instead of changing user-local
+tooling or project files to compensate.
 
 ## Output Required Every Turn
 

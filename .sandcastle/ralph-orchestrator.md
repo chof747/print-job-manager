@@ -114,7 +114,23 @@ Do not run watchers or dev servers as open-ended verification commands. Start th
 
 The Sandcastle Docker image owns interpreter and package-manager availability. Agents must not bootstrap `pip`, Python `venv` support, Node, npm, system packages, or OS package managers during implementation or verification. Project-local dependency additions through npm, pnpm, or uv are the narrow exception above.
 
-If required sandbox tooling is missing, stop without creating a PR and report an environment blocker. Do not download installer scripts, run `get-pip.py`, install package managers, or mutate user-local tooling to continue.
+If required sandbox tooling is missing, stop without creating a PR and report an environment blocker, except for the production-image verification below. Do not download installer scripts, run `get-pip.py`, install package managers, or mutate user-local tooling to continue.
+
+### Production-image verification without Docker
+
+If the sandbox lacks a usable Docker CLI or daemon, defer Docker-dependent tests
+in `backend/tests/test_production_image.py` and
+`backend/tests/test_frontend_production_image.py` to manual QA. Continue the
+issue work and run the remaining applicable automated checks. Report the Docker
+tests as not run, with the reason, in the PR verification; include the command
+`uv run --project backend pytest backend/tests/test_production_image.py backend/tests/test_frontend_production_image.py -q`
+and Docker-capable environment precondition in the manual QA checklist. Never
+report deferred tests as passed.
+
+This exception covers unavailable Docker only. Investigate other test failures
+independently, including baseline comparisons, and follow the normal blocker and
+verification rules. Actual image-test failures when Docker is usable are not
+automatically deferred.
 
 ## GitHub Writes
 
