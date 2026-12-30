@@ -397,6 +397,7 @@ class JobSchedulingRecord(Base):
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    manual_directive: Mapped[str | None] = mapped_column(String(32), nullable=True)
     printer_assignment_mode: Mapped[str | None] = mapped_column(String(32), nullable=True)
     preferred_printer_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     job: Mapped[JobRecord] = relationship(back_populates="scheduling")

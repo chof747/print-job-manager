@@ -166,6 +166,11 @@ class SqlAlchemyJobRepository:
                 if notes is not None and not isinstance(notes, str):
                     raise TypeError("schedulingData.notes must be a string")
                 scheduling.notes = notes
+            if "manualDirective" in scheduling_data:
+                directive = scheduling_data["manualDirective"]
+                if directive != "run_next":
+                    raise ValueError("unsupported manual directive")
+                scheduling.manual_directive = directive
             if "tags" in scheduling_data:
                 tags = scheduling_data["tags"]
                 if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
@@ -199,6 +204,8 @@ class SqlAlchemyJobRepository:
             scheduling_data["dueDate"] = record.scheduling.due_date.isoformat()
         if record.scheduling.notes is not None:
             scheduling_data["notes"] = record.scheduling.notes
+        if record.scheduling.manual_directive is not None:
+            scheduling_data["manualDirective"] = record.scheduling.manual_directive
         if record.scheduling.tags:
             scheduling_data["tags"] = [tag.tag for tag in record.scheduling.tags]
         if record.scheduling.printer_assignment_mode is not None:

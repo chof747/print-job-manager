@@ -113,6 +113,7 @@ class SchedulingDataResponse(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     priority: int
+    manual_directive: Literal["run_next"] | None = Field(default=None, alias="manualDirective")
     due_date: date | None = Field(default=None, alias="dueDate")
     notes: str | None = None
     tags: list[str] | None = None
@@ -959,6 +960,16 @@ def cockpit(
 @router.get("/jobs/{job_id}", response_model=SchedulingJobResponse, response_model_exclude_unset=True)
 def job_detail(job_id: str) -> dict[str, object]:
     job = get_import_service().get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+    return job
+
+
+@router.put("/jobs/{job_id}/run-next", response_model=SchedulingJobResponse, response_model_exclude_unset=True)
+def mark_job_run_next(job_id: str) -> dict[str, object]:
+    job = get_import_service().update_scheduling(
+        job_id=job_id, scheduling_data={"manualDirective": "run_next"}, expected_version=None
+    )
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
     return job
