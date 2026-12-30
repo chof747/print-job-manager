@@ -252,6 +252,8 @@ Report the issue comment URL and resume instructions in the final output. If pos
 const blockedRunContract = `Current blocked-run contract (takes precedence over older worktree instructions):
 Any unresolved HILT decision blocks PR creation. Do not retry blocked work; finish safe independent work. Checkpoint partial changes in an intermediate commit and push the issue branch, preserving the worktree if this fails. Comment on the issue with all blockers, attempts, decisions or actions needed, verification, branch, checkpoint, worktree, and failures. Tell the resolver to remove requires-attention and add ${readyLabel} after resolving all blockers on the issue. Create requires-attention if missing, add it and remove ${readyLabel}. Print the blocker, resolution, checkpoint and any failed writes; if the comment fails print its full intended contents. Stop even if a write fails. Emit <promise>BLOCKED</promise>, never the success signal, for HILT, environment blockers, or exhausted retries.`;
 
+const dockerVerificationContract = `Production-image verification exception (takes precedence over older worktree instructions): If the sandbox lacks a usable Docker CLI or daemon, defer backend/tests/test_production_image.py and backend/tests/test_frontend_production_image.py to manual QA, continue issue work, and run the remaining applicable checks. Report these tests as not run and why; include a Docker-capable environment and the command \`uv run --project backend pytest backend/tests/test_production_image.py backend/tests/test_frontend_production_image.py -q\` in the PR manual QA checklist. This exception does not cover other failures or actual image-test failures when Docker is usable; investigate those under the normal verification rules.`;
+
 const buildIssuePrompt = (issue: GitHubIssue) => `Work in this repository as the ralph-loop orchestrator.
 
 Implement GitHub issue #${issue.number}: ${issue.title}
@@ -288,6 +290,8 @@ Do not directly implement production code or write tests as the orchestrator.
 Coordinate the tester, coder, reviewer, and handover roles according to the Ralph Loop Instructions.
 
 ${blockedRunContract}
+
+${dockerVerificationContract}
 
 Completion gate:
 
@@ -326,6 +330,8 @@ If docs/TECH_STACK.md is not present in this older worktree, use the accepted st
 Sandbox tooling rule: do not bootstrap pip, Python venv support, Node, npm, system packages, or OS package managers. Do not download installer scripts such as get-pip.py. If required sandbox tooling is missing, stop and report an environment blocker instead of mutating user-local tooling or project files to compensate. The narrow exception is an issue-required project dependency: use the committed package manager to add a named dependency, update and commit its manifest and lockfile together, and state the justification in handover. For Python, use uv add/uv lock rather than pip install.
 
 ${blockedRunContract}
+
+${dockerVerificationContract}
 
 GitHub write rule: use the gh CLI for GitHub writes: git push, gh pr create, gh pr comment, and gh issue edit. Do not use separate GitHub MCP/tool calls for branch, PR, comment, or label writes during Sandcastle finalization. The sandbox configures gh auth setup-git so plain git push can authenticate through the GitHub CLI credential helper.
 
