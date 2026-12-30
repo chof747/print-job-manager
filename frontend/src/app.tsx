@@ -13,6 +13,8 @@ import { QueueFilters } from "./queue-filters";
 import { OperatorSetup, SetupDialog } from "./operator-setup";
 import { useJobEligibility } from "./use-job-eligibility";
 import type { EligibilityResponse } from "./generated/scheduling/models/EligibilityResponse";
+import { CockpitPrinterState } from "./cockpit-printer-state";
+import { useCockpitPrinters, useSchedulerDecisions } from "./use-cockpit-printers";
 
 const importInputClass = "rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400";
 
@@ -138,15 +140,8 @@ function AppContent() {
   const [eligibilityError, setEligibilityError] = useState<string | null>(null);
   const eligibilityRequest = useRef(0);
   const eligibilityMutation = useJobEligibility();
-  const printers = useQuery({
-    queryKey: ["printers", apiBaseUrl],
-    enabled: !!apiBaseUrl,
-    queryFn: async (): Promise<string[]> => {
-      const response = await fetch(`${apiBaseUrl}/printers`);
-      if (!response.ok) throw new Error("Unable to load printers");
-      return response.json();
-    },
-  });
+  const printers = useCockpitPrinters(apiBaseUrl);
+  const decisions = useSchedulerDecisions(apiBaseUrl, printers.data);
   const [detailSelection, setDetailSelection] = useState<{ jobId: string; section: string } | null>(null);
   const detailRequest = useRef(0);
   const [materialFilter, setMaterialFilter] = useState("");
@@ -366,6 +361,7 @@ function AppContent() {
             <div><dt className="text-slate-500">File</dt><dd className="mt-1 break-all font-medium text-slate-900">{jobFilename(detailJob.executionData, artifact)}</dd></div>
             <div><dt className="text-slate-500">Status</dt><dd className="mt-1 font-medium text-slate-900">{detailJob.state}</dd></div>
             {typeof detailJob.executionData.material === "string" && <div><dt className="text-slate-500">Material</dt><dd className="mt-1 font-medium text-slate-900">{detailJob.executionData.material}</dd></div>}
+            {detailJob.executionData.requirements?.material?.color && <div><dt className="text-slate-500">Required color</dt><dd className="mt-1 font-medium text-slate-900">{detailJob.executionData.requirements.material.color}</dd></div>}
           </dl>
         ) : <p role="status">Loading job details…</p>}
         {detailJob && section === "active" && (
@@ -470,6 +466,33 @@ function AppContent() {
     return queuedJob && queuedJob.version > job.version ? queuedJob : job;
   }) : materialFilter ? [] : jobs;
 
+  // Recommendations use the full queue even when the operator filters the list.
+  const queueById = new Map([...jobs, ...activeJobs].map((job) => [job.id, job]));
+  const counts = new Map<string, number>();
+  for (const job of queueById.values()) {
+    const name = jobFilename(job.executionData, artifact);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  function jobLabel(id: string) {
+    const job = queueById.get(id);
+    if (!job) return id;
+    const name = jobFilename(job.executionData, artifact);
+    return counts.get(name) === 1 ? name : `${name} · #${id.replace(/^job-/, "").slice(0, 8)}`;
+  }
+
+  function reasonLabel(code: string, jobId: string, selectedJobId: string | null) {
+    if (code === "loaded_material") {
+      const data = queueById.get(jobId)?.executionData;
+      const color = data?.requirements?.material?.color;
+      const required = [data?.material, color].filter(Boolean).join(" · ");
+      if (jobId !== selectedJobId) {
+        return required ? `requires ${required}, which isn't loaded` : "no confirmed material match";
+      }
+      return color ? `loaded material and color match (${required})` : "loaded material matches";
+    }
+    return code.replaceAll("_", " ");
+  }
+
   return (
     <main aria-label="Operations" className="min-h-screen bg-slate-50 text-slate-900">
       <header className="sticky top-0 z-10 border-b border-slate-200 bg-white/90 px-4 py-4 backdrop-blur md:px-6">
@@ -483,6 +506,30 @@ function AppContent() {
       </header>
       <div className="mx-auto grid max-w-7xl grid-cols-1 gap-5 p-4 md:p-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         {cockpitError && <p role="alert">Unable to load cockpit</p>}
+        <Card aria-labelledby="scheduler-decisions-heading" className="lg:col-span-2">
+          <h2 id="scheduler-decisions-heading">Next scheduler decisions</h2>
+          <p className="mt-1 text-sm text-slate-500">Recommendations use current eligibility and printer availability.</p>
+          {decisions.isLoading && <p role="status">Loading scheduler decisions…</p>}
+          {decisions.isError && <p role="alert">Unable to load scheduler decisions.</p>}
+          {!!decisions.data?.failed.length && <p role="alert">Unable to load scheduler decisions for: {decisions.data.failed.join(", ")}.</p>}
+          {decisions.data && decisions.data.successful.length === 0 && decisions.data.failed.length === 0 && <p>No printers configured.</p>}
+          {decisions.data?.successful.map((decision) => (
+            <div key={decision.printerId} className="mt-3 rounded-xl border border-slate-200 px-4 py-3">
+              <p className="break-all font-bold">
+                {decision.printerId}: {decision.selectedJobId ? jobLabel(decision.selectedJobId) : (decision.reasons?.map((reason) => reason.code.replaceAll("_", " ")).join(", ") || "No eligible job")}
+              </p>
+              {apiBaseUrl && <CockpitPrinterState apiBaseUrl={apiBaseUrl} printerId={decision.printerId} onSaved={() => { void decisions.refetch(); }} />}
+              {decision.jobs.length > 0 && <details className="mt-2 text-sm">
+                <summary>Why?</summary>
+                <ul>{decision.jobs.map((job) => (
+                  <li className="break-words" key={job.jobId}>
+                    {jobLabel(job.jobId)}: {job.status.replaceAll("_", " ")} — {job.reasons.map((reason) => reasonLabel(reason.code, job.jobId, decision.selectedJobId)).join(", ")}
+                  </li>
+                ))}</ul>
+              </details>}
+            </div>
+          ))}
+        </Card>
         <Card aria-labelledby="active-queue-heading" className="lg:col-span-2">
           <h2 id="active-queue-heading">Active queue</h2>
           <QueueFilters applied={materialFilter} onApply={setMaterialFilter} />
@@ -491,7 +538,7 @@ function AppContent() {
             {activeJobs.map((job) => (
               <div key={job.id} className="rounded-xl border border-slate-200 px-4 py-3">
                 <div className="flex items-center justify-between gap-4">
-                  <strong>{jobFilename(job.executionData, artifact)}</strong>
+                  <strong className="break-all">{jobLabel(job.id)}</strong>
                   <StatusPill tone="ready">{job.state}</StatusPill>
                 </div>
                 <p className="mt-1 text-sm text-slate-500">Priority: {job.schedulingData.priority}</p>
@@ -499,6 +546,7 @@ function AppContent() {
                 {job.schedulingData.notes && <p>Notes: {job.schedulingData.notes}</p>}
                 {!!job.schedulingData.tags?.length && <p>Tags: {job.schedulingData.tags.join(", ")}</p>}
                 {typeof job.executionData.material === "string" && <p>Material: {job.executionData.material}</p>}
+                {job.executionData.requirements?.material?.color && <p>Required color: {job.executionData.requirements.material.color}</p>}
                 {job.schedulingData.printerAssignment && (
                   <p>Printer: {job.schedulingData.printerAssignment.mode} {job.schedulingData.printerAssignment.printerId}</p>
                 )}

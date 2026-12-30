@@ -10,4 +10,3 @@ export type SchedulingDataResponse = {
     tags?: (Array<string> | null);
     printerAssignment?: (PreferredPrinterAssignment | null);
 };
-

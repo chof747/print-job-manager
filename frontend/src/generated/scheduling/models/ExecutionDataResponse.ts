@@ -9,4 +9,3 @@ export type ExecutionDataResponse = {
     nozzleDiameter?: (number | null);
     requirements?: HardRequirements;
 };
-

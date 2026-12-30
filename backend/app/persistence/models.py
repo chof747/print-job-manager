@@ -190,6 +190,9 @@ class PrinterCapabilityRecord(Base):
     build_volume_x: Mapped[float | None] = mapped_column(Float)
     build_volume_y: Mapped[float | None] = mapped_column(Float)
     build_volume_z: Mapped[float | None] = mapped_column(Float)
+    manual_availability: Mapped[str] = mapped_column(String(20), nullable=False, server_default="unknown")
+    loaded_material_type: Mapped[str | None] = mapped_column(Text)
+    loaded_material_color: Mapped[str | None] = mapped_column(Text)
 
 
 class InventoryMaterialRecord(Base):
