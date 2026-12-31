@@ -42,6 +42,48 @@ export class DefaultService {
         });
     }
     /**
+     * Mark Job Run Next
+     * @returns SchedulingJobResponse Successful Response
+     * @throws ApiError
+     */
+    public markJobRunNextApiV1JobsJobIdRunNextPut({
+        jobId,
+    }: {
+        jobId: string,
+    }): CancelablePromise<SchedulingJobResponse> {
+        return this.httpRequest.request({
+            method: 'PUT',
+            url: '/jobs/{job_id}/run-next',
+            path: {
+                'job_id': jobId,
+            },
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Clear Job Run Next
+     * @returns SchedulingJobResponse Successful Response
+     * @throws ApiError
+     */
+    public clearJobRunNextApiV1JobsJobIdRunNextDelete({
+        jobId,
+    }: {
+        jobId: string,
+    }): CancelablePromise<SchedulingJobResponse> {
+        return this.httpRequest.request({
+            method: 'DELETE',
+            url: '/jobs/{job_id}/run-next',
+            path: {
+                'job_id': jobId,
+            },
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
      * Cockpit
      * @returns CockpitResponse Successful Response
      * @throws ApiError

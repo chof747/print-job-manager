@@ -8,7 +8,7 @@ from pathlib import Path
 from backend.app.main import app
 
 schema = app.openapi()
-paths = ("/api/v1/jobs/{job_id}/scheduling", "/api/v1/cockpit", "/api/v1/jobs/{job_id}", "/api/v1/jobs/{job_id}/eligibility", "/api/v1/printers", "/api/v1/printers/{printer_id}", "/api/v1/printers/{printer_id}/state", "/api/v1/printers/{printer_id}/scheduler-decision", "/api/v1/inventory/materials")
+paths = ("/api/v1/jobs/{job_id}/scheduling", "/api/v1/jobs/{job_id}/run-next", "/api/v1/cockpit", "/api/v1/jobs/{job_id}", "/api/v1/jobs/{job_id}/eligibility", "/api/v1/printers", "/api/v1/printers/{printer_id}", "/api/v1/printers/{printer_id}/state", "/api/v1/printers/{printer_id}/scheduler-decision", "/api/v1/inventory/materials")
 schema["paths"] = {path.removeprefix("/api/v1"): schema["paths"][path] for path in paths}
 schemas = schema["components"]["schemas"]
 referenced = set()
