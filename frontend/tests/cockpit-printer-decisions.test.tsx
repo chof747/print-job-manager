@@ -43,3 +43,30 @@ it("shows the decision and availability explanation for each printer", async () 
   expect(screen.getByText(/printer unavailable/i)).toBeVisible();
   expect(screen.getByText(/printer availability unknown/i)).toBeVisible();
 });
+
+it("explains when run-next affects a scheduler decision", async () => {
+  const json = (body: unknown) => ({
+    ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => body,
+  });
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url === "/runtime-config.json") return json({ apiBaseUrl });
+    if (url === `${apiBaseUrl}/health`) return json({ status: "ok" });
+    if (url === `${apiBaseUrl}/config`) return json({ appName: "print-job-manager" });
+    if (url === `${apiBaseUrl}/queue`) return json({ jobs: [] });
+    if (url === `${apiBaseUrl}/cockpit`) return json({ activeJobs: [], failures: [], recentHistory: [] });
+    if (url === `${apiBaseUrl}/printers`) return json(["p1"]);
+    if (url === `${apiBaseUrl}/printers/p1/state`) return json({ availability: "available", loadedMaterial: null, source: "manual" });
+    if (url === `${apiBaseUrl}/printers/p1/scheduler-decision`) return json({
+      printerId: "p1", selectedJobId: "job-1",
+      jobs: [{ jobId: "job-1", status: "selected", reasons: [{ code: "highest_rank" }, { code: "run_next" }] }],
+    });
+    throw new Error(`Unexpected API request: ${url}`);
+  }));
+
+  render(<App />);
+  await screen.findByText("p1: job-1");
+  fireEvent.click(screen.getByText("Why?"));
+
+  expect(screen.getByText(/job-1:.*selected.*run[ -]next/i)).toBeVisible();
+});

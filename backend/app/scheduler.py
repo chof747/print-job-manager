@@ -18,7 +18,7 @@ def select_next_job(
         else "printer_availability_unknown" if availability != "available"
         else None
     )
-    factors = ("urgent_due_date", "priority", "due_date", "loaded_material", "preferred_printer", "duration", "job_id")
+    factors = ("run_next", "urgent_due_date", "priority", "due_date", "loaded_material", "preferred_printer", "duration", "job_id")
     for job in jobs:
         entry = {"jobId": job["id"]}
         if job.get("state") != "ready":
@@ -47,6 +47,7 @@ def select_next_job(
         ))
         duration = metadata.get("estimatedDuration")
         key = (
+            scheduling.get("manualDirective") != "run_next",
             not (deadline is not None and deadline <= now + timedelta(hours=24)),
             -scheduling.get("priority", 0),
             due or "9999-12-31",

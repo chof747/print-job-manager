@@ -21,6 +21,10 @@ class SchedulingVersionConflict(Exception):
         self.current_version = current_version
 
 
+class JobNotReady(Exception):
+    pass
+
+
 class SqlAlchemyJobRepository:
     """PostgreSQL authority for ready jobs and the active queue projection."""
 
@@ -144,6 +148,8 @@ class SqlAlchemyJobRepository:
             )
             if record is None:
                 return None
+            if scheduling_data.get("manualDirective") == "run_next" and record.state != "ready":
+                raise JobNotReady
             scheduling = record.scheduling
             if (
                 expected_version is not None
@@ -168,7 +174,7 @@ class SqlAlchemyJobRepository:
                 scheduling.notes = notes
             if "manualDirective" in scheduling_data:
                 directive = scheduling_data["manualDirective"]
-                if directive != "run_next":
+                if directive is not None and directive != "run_next":
                     raise ValueError("unsupported manual directive")
                 scheduling.manual_directive = directive
             if "tags" in scheduling_data:

@@ -159,6 +159,8 @@ function AppContent() {
   const [schedulingError, setSchedulingError] = useState<string | null>(null);
   const [priorityError, setPriorityError] = useState<string | null>(null);
   const [schedulingSaveError, setSchedulingSaveError] = useState<string | null>(null);
+  const [runNextError, setRunNextError] = useState<string | null>(null);
+  const [runNextPending, setRunNextPending] = useState(false);
   const [tagsError, setTagsError] = useState<string | null>(null);
   const [printerLoadErrorDismissed, setPrinterLoadErrorDismissed] = useState(false);
   const [noPrintersDismissed, setNoPrintersDismissed] = useState(false);
@@ -166,7 +168,7 @@ function AppContent() {
     defaultValues: { priority: "", dueDate: "", notes: "", tags: "", assignmentMode: "", printerId: "" },
   });
   const assignmentMode = watch("assignmentMode");
-  const { artifact, extractedMetadata, provenance, diagnostics, missingPlanningValues, jobs, cockpit, cockpitError, createError, refreshWarning, isCreated, isImporting, isCreating, importFile, create, updateScheduling } = useJobImport(apiBaseUrl, materialFilter);
+  const { artifact, extractedMetadata, provenance, diagnostics, missingPlanningValues, jobs, cockpit, cockpitError, createError, refreshWarning, isCreated, isImporting, isCreating, importFile, create, updateScheduling, runNext } = useJobImport(apiBaseUrl, materialFilter);
 
   useEffect(() => {
     if (refreshWarning) {
@@ -542,6 +544,7 @@ function AppContent() {
                   <StatusPill tone="ready">{job.state}</StatusPill>
                 </div>
                 <p className="mt-1 text-sm text-slate-500">Priority: {job.schedulingData.priority}</p>
+                {job.schedulingData.manualDirective === "run_next" && <p>Run next</p>}
                 {job.schedulingData.dueDate && <p>Due date: {job.schedulingData.dueDate}</p>}
                 {job.schedulingData.notes && <p>Notes: {job.schedulingData.notes}</p>}
                 {!!job.schedulingData.tags?.length && <p>Tags: {job.schedulingData.tags.join(", ")}</p>}
@@ -554,6 +557,11 @@ function AppContent() {
                 {renderJobDetails(job.id, "active")}
                 {job.state === "ready" && (
                   <>
+                    <Button type="button" variant="secondary" disabled={runNextPending} onClick={() => {
+                      const clear = job.schedulingData.manualDirective === "run_next";
+                      setRunNextPending(true);
+                      void runNext(job, clear).catch(() => setRunNextError(clear ? "Unable to return job to scheduler control" : "Unable to mark job run next")).finally(() => setRunNextPending(false));
+                    }}>{job.schedulingData.manualDirective === "run_next" ? "Return to scheduler control" : "Mark run next"}</Button>
                     <Button
                       type="button"
                       variant="secondary"
@@ -657,6 +665,9 @@ function AppContent() {
             {!activeJobs.length && <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-500">No active jobs yet.</p>}
           </div>
         </Card>
+        {runNextError && <SetupDialog title="Run next failed" onClose={() => setRunNextError(null)}>
+          <p role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-red-800">{runNextError}. Please try again.</p>
+        </SetupDialog>}
         <Card aria-labelledby="guided-import-heading" className="border-indigo-200 bg-gradient-to-br from-indigo-50 to-white">
           <div className="mb-5 flex items-start justify-between gap-4">
             <div>

@@ -26,6 +26,7 @@ from ...persistence.eligibility_repositories import (
 )
 from ...persistence.import_repository import SqlAlchemyImportRepository
 from ...persistence.job_repository import (
+    JobNotReady,
     SchedulingVersionConflict,
     SqlAlchemyJobRepository,
 )
@@ -547,6 +548,8 @@ class InMemoryJobRepository:
         with self.lock:
             for job in self.active_jobs:
                 if job["id"] == job_id:
+                    if scheduling_data.get("manualDirective") == "run_next" and job["state"] != "ready":
+                        raise JobNotReady
                     current_version = job["version"]
                     if not isinstance(current_version, int):
                         raise TypeError("version must be an integer")
@@ -967,8 +970,21 @@ def job_detail(job_id: str) -> dict[str, object]:
 
 @router.put("/jobs/{job_id}/run-next", response_model=SchedulingJobResponse, response_model_exclude_unset=True)
 def mark_job_run_next(job_id: str) -> dict[str, object]:
+    try:
+        job = get_import_service().update_scheduling(
+            job_id=job_id, scheduling_data={"manualDirective": "run_next"}, expected_version=None
+        )
+    except JobNotReady:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Job is not ready") from None
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+    return job
+
+
+@router.delete("/jobs/{job_id}/run-next", response_model=SchedulingJobResponse, response_model_exclude_unset=True)
+def clear_job_run_next(job_id: str) -> dict[str, object]:
     job = get_import_service().update_scheduling(
-        job_id=job_id, scheduling_data={"manualDirective": "run_next"}, expected_version=None
+        job_id=job_id, scheduling_data={"manualDirective": None}, expected_version=None
     )
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)

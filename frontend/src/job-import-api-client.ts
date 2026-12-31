@@ -18,7 +18,11 @@ export type ImportGcodeResult = {
   missingPlanningValues: string[];
 };
 
-export type Job = SchedulingJobResponse;
+export type Job = SchedulingJobResponse & {
+  schedulingData: SchedulingJobResponse["schedulingData"] & {
+    manualDirective?: "run_next" | null;
+  };
+};
 
 export type Queue = {
   jobs: Job[];
@@ -141,6 +145,12 @@ export async function fetchQueue(apiBaseUrl: string): Promise<Queue> {
   }
 
   return response.json() as Promise<Queue>;
+}
+
+export async function markJobRunNext(apiBaseUrl: string, jobId: string, clear = false): Promise<Job> {
+  const response = await fetch(`${apiBaseUrl}/jobs/${encodeURIComponent(jobId)}/run-next`, { method: clear ? "DELETE" : "PUT" });
+  if (!response.ok) throw new Error(clear ? "Unable to return job to scheduler control" : "Unable to mark job run next");
+  return response.json() as Promise<Job>;
 }
 
 export async function updateJobScheduling(
