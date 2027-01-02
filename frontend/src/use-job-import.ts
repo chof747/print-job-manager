@@ -8,6 +8,7 @@ import {
   fetchImportReview,
   fetchQueue,
   importGcode,
+  markJobRunNext,
   type Cockpit,
   type ImportedArtifact,
   type Job,
@@ -154,5 +155,14 @@ export function useJobImport(apiBaseUrl: string | null, materialFilter = "") {
     return updatedJob;
   }
 
-  return { artifact, extractedMetadata, provenance, diagnostics, missingPlanningValues, jobs, cockpit, cockpitError, createError, refreshWarning, isCreated, isImporting, isCreating, importFile, create, updateScheduling };
+  async function runNext(job: Job, clear = false) {
+    if (!apiBaseUrl) return;
+    const updatedJob = await markJobRunNext(apiBaseUrl, job.id, clear);
+    queryClient.setQueryData<Job[]>(queueKey, (currentJobs = []) => currentJobs.map((currentJob) =>
+      currentJob.id === updatedJob.id && currentJob.version <= updatedJob.version ? updatedJob : currentJob,
+    ));
+    void queryClient.invalidateQueries({ queryKey: ["cockpit", apiBaseUrl] });
+  }
+
+  return { artifact, extractedMetadata, provenance, diagnostics, missingPlanningValues, jobs, cockpit, cockpitError, createError, refreshWarning, isCreated, isImporting, isCreating, importFile, create, updateScheduling, runNext };
 }

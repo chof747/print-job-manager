@@ -143,6 +143,17 @@ export async function fetchQueue(apiBaseUrl: string): Promise<Queue> {
   return response.json() as Promise<Queue>;
 }
 
+export async function markJobRunNext(apiBaseUrl: string, jobId: string, clear = false): Promise<Job> {
+  const client = new SchedulingClient({ BASE: apiBaseUrl, ENCODE_PATH: encodeURIComponent });
+  try {
+    return await (clear
+      ? client.default.clearJobRunNextApiV1JobsJobIdRunNextDelete({ jobId })
+      : client.default.markJobRunNextApiV1JobsJobIdRunNextPut({ jobId }));
+  } catch {
+    throw new Error(clear ? "Unable to return job to scheduler control" : "Unable to mark job run next");
+  }
+}
+
 export async function updateJobScheduling(
   apiBaseUrl: string,
   jobId: string,
